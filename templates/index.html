@@ -1,101 +1,128 @@
 <!DOCTYPE html>
-<html lang="en" data-bs-theme="dark">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>MISE — Restaurant Intelligence Engine</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/admin-lte@4/dist/css/adminlte.min.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>MISE · Kitchen command center</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body class="layout-fixed sidebar-expand-lg bg-body-tertiary">
+<body>
+    <div class="backdrop" aria-hidden="true"></div>
 
-    <!-- SPLASH / LOADING SCREEN -->
-    <div id="splash-screen">
-        <div class="splash-inner">
-            <h1 class="splash-logo">MISE</h1>
-            <p class="splash-tagline">Restaurant Intelligence Engine</p>
-            <div class="splash-spinner"></div>
-        </div>
-    </div>
+    <!-- Left rail: jumps to each section of the single-page console -->
+    <nav class="rail" aria-label="Sections">
+        <a class="brand" href="#core" aria-label="MISE home">
+            <svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
+                <circle cx="20" cy="20" r="17" class="brand-ring"/>
+                <circle cx="20" cy="20" r="9" class="brand-ring inner"/>
+                <circle cx="20" cy="20" r="2.5" class="brand-dot"/>
+            </svg>
+        </a>
+        <a href="#core" class="rail-link" title="Kitchen core"><span>Core</span></a>
+        <a href="#forecast" class="rail-link" title="Demand forecast"><span>Forecast</span></a>
+        <a href="#order" class="rail-link" title="Order plan"><span>Order</span></a>
+        <a href="#stock" class="rail-link" title="Stock and expiry"><span>Stock</span></a>
+    </nav>
 
-    <!-- MAIN APP (hidden until splash finishes) -->
-    <div class="app-wrapper" id="app-wrapper" style="display:none;">
-        <nav class="app-header navbar navbar-expand bg-body">
-            <div class="container-fluid">
-                <ul class="navbar-nav">
-                    <li class="nav-item">
-                        <a class="nav-link" data-lte-toggle="sidebar" href="#"><i class="bi bi-list"></i></a>
-                    </li>
-                </ul>
-                <span class="navbar-text fw-bold">MISE — Restaurant Intelligence Engine</span>
+    <main class="console">
+        <header class="topbar">
+            <div>
+                <h1 class="wordmark">MISE</h1>
+                <p class="subtitle">Kitchen command center</p>
             </div>
-        </nav>
-
-        <aside class="app-sidebar bg-dark shadow" data-bs-theme="dark">
-            <div class="sidebar-brand">
-                <a href="#" class="brand-link">
-                    <span class="brand-text fw-bold fs-4 ms-2">MISE</span>
-                </a>
+            <div class="status">
+                <span class="link-state" id="link-state"><i></i>Connecting to engine</span>
+                <time id="clock" class="clock"></time>
             </div>
-            <div class="sidebar-wrapper">
-                <nav class="mt-2">
-                    <ul class="nav sidebar-menu flex-column" data-lte-toggle="treeview" role="menu">
-                        <li class="nav-item"><a href="#" class="nav-link tab-link active" data-tab="home"><i class="bi bi-speedometer2 me-2"></i>Home</a></li>
-                        <li class="nav-item"><a href="#" class="nav-link tab-link" data-tab="inventory"><i class="bi bi-box-seam me-2"></i>Inventory</a></li>
-                        <li class="nav-item"><a href="#" class="nav-link tab-link" data-tab="waste-risk"><i class="bi bi-exclamation-triangle me-2"></i>Waste Risk</a></li>
-                        <li class="nav-item"><a href="#" class="nav-link tab-link" data-tab="predict"><i class="bi bi-graph-up me-2"></i>Demand Forecast</a></li>
-                        <li class="nav-item"><a href="#" class="nav-link tab-link" data-tab="recommend"><i class="bi bi-cart-check me-2"></i>Order Recommendations</a></li>
-                    </ul>
-                </nav>
+        </header>
+
+        <!-- HERO: one ring per ingredient + Sous's briefing -->
+        <section id="core" class="hero">
+            <div class="panel core-panel">
+                <h2 class="panel-title">Kitchen core</h2>
+                <div class="core-wrap">
+                    <svg id="core-rings" viewBox="0 0 400 400" role="img" aria-label="Stock level of each ingredient"></svg>
+                    <div class="core-center">
+                        <strong id="core-count">–</strong>
+                        <span id="core-caption">ingredients tracked</span>
+                    </div>
+                </div>
+                <ul class="ring-legend" id="ring-legend"></ul>
             </div>
-        </aside>
 
-        <main class="app-main">
-            <div class="app-content">
-                <div class="container-fluid">
-
-                    <!-- HOME / WIDGETS -->
-                    <section id="home" class="tab-panel active">
-                        <h3 class="mb-4">Overview</h3>
-                        <div class="row" id="widget-row"></div>
-                    </section>
-
-                    <section id="inventory" class="tab-panel">
-                        <h3 class="mb-4">Current Inventory</h3>
-                        <div id="inventory-table"></div>
-                    </section>
-
-                    <section id="waste-risk" class="tab-panel">
-                        <h3 class="mb-4">Waste Risk Alerts</h3>
-                        <div id="waste-risk-table"></div>
-                    </section>
-
-                    <section id="predict" class="tab-panel">
-                        <h3 class="mb-4">Demand Forecast</h3>
-                        <div class="mb-3">
-                            <label class="form-label">Date</label>
-                            <input type="date" id="predict-date" class="form-control w-auto d-inline-block" value="2026-08-08">
-                            <button id="predict-btn" class="btn btn-primary">Predict</button>
-                        </div>
-                        <div id="predict-table"></div>
-                    </section>
-
-                    <section id="recommend" class="tab-panel">
-                        <h3 class="mb-4">Order Recommendations</h3>
-                        <div class="mb-3">
-                            <label class="form-label">Date</label>
-                            <input type="date" id="recommend-date" class="form-control w-auto d-inline-block" value="2026-08-08">
-                            <button id="recommend-btn" class="btn btn-primary">Get Recommendations</button>
-                        </div>
-                        <div id="recommend-table"></div>
-                    </section>
-
+            <div class="panel sous-panel">
+                <div class="sous-head">
+                    <span class="sous-orb" aria-hidden="true"></span>
+                    <div>
+                        <h2 class="panel-title">Sous</h2>
+                        <p class="sous-role">Your AI sous-chef, reading live data from the engine</p>
+                    </div>
+                </div>
+                <ol class="feed" id="feed" aria-live="polite"></ol>
+                <form class="command" id="command-form" autocomplete="off">
+                    <label for="command-input" class="visually-hidden">Ask Sous</label>
+                    <input id="command-input" type="text"
+                           placeholder="Ask Sous: “forecast saturday”, “order for friday”, “what’s expiring”">
+                    <button type="submit">Ask</button>
+                </form>
+                <div class="chips" id="chips">
+                    <button type="button" data-cmd="what's expiring">What's expiring</button>
+                    <button type="button" data-cmd="forecast saturday">Forecast Saturday</button>
+                    <button type="button" data-cmd="order for saturday">Order for Saturday</button>
                 </div>
             </div>
-        </main>
-    </div>
+        </section>
 
-    <script src="https://cdn.jsdelivr.net/npm/admin-lte@4/dist/js/adminlte.min.js"></script>
+        <!-- FORECAST: stock on hand vs predicted demand -->
+        <section id="forecast" class="panel">
+            <div class="section-head">
+                <div>
+                    <h2 class="panel-title">Demand forecast</h2>
+                    <p class="section-note">Predicted sales per item against what's on the shelf.</p>
+                </div>
+                <div class="date-pick">
+                    <label for="plan-date">Plan for</label>
+                    <input type="date" id="plan-date">
+                </div>
+            </div>
+            <div class="bars" id="bars"></div>
+            <div class="bar-key">
+                <span><i class="k-stock"></i>On hand</span>
+                <span><i class="k-demand"></i>Predicted demand</span>
+                <span><i class="k-short"></i>Shortfall</span>
+            </div>
+        </section>
+
+        <!-- ORDER PLAN: what to buy for the chosen date -->
+        <section id="order" class="panel">
+            <div class="section-head">
+                <div>
+                    <h2 class="panel-title">Order plan</h2>
+                    <p class="section-note" id="order-note">Recommended purchase for the date above.</p>
+                </div>
+                <strong class="order-total" id="order-total"></strong>
+            </div>
+            <table class="order-table">
+                <thead>
+                    <tr><th scope="col">Item</th><th scope="col">On hand</th><th scope="col">Predicted</th><th scope="col">Order</th><th scope="col">Note</th></tr>
+                </thead>
+                <tbody id="order-body"></tbody>
+            </table>
+        </section>
+
+        <!-- STOCK: every item with an expiry countdown -->
+        <section id="stock" class="panel">
+            <h2 class="panel-title">Stock and expiry</h2>
+            <p class="section-note">Days left before each item expires. Amber means use it within 3 days.</p>
+            <div class="stock-grid" id="stock-grid"></div>
+        </section>
+
+        <footer class="foot">MISE · Food Manager Engine · data served by the MCP server on port 8001</footer>
+    </main>
+
     <script src="{{ url_for('static', filename='dashboard.js') }}"></script>
 </body>
 </html>
