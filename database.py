@@ -1,9 +1,11 @@
 import sqlite3
 from datetime import date, timedelta
 import random
+import os
 
 
-DB_PATH = "food_manager.db"
+
+DB_PATH = os.environ.get("FOOD_DB_PATH","food_manager.db")
 
 def get_connection():
     conn=sqlite3.connect(DB_PATH)
@@ -41,31 +43,42 @@ def seed_sample_data():
     conn = get_connection()
     cursor = conn.cursor()
 
+    # Start clean so this script can be run any number of times
+    cursor.execute("DELETE FROM sales_history")
+    cursor.execute("DELETE FROM inventory")
+
+    rng = random.Random(42)  # fixed seed: same data every run
+    today = date.today()
+
+    def days_from_today(n):
+        return str(today + timedelta(days=n))
+
     items = [
-        ("Chicken", 50, "kg", "2026-08-10", 10),
+        ("Chicken", 50, "kg", days_from_today(7), 10),
         ("Rice", 100, "kg", None, 20),
-        ("Tomatoes", 30, "kg", "2026-08-05", 5),
-        ("Milk", 40, "liters", "2026-08-03", 10),
+        ("Tomatoes", 30, "kg", days_from_today(2), 5),
+        ("Milk", 40, "liters", days_from_today(1), 10),
     ]
 
-    today = date.today()
     for item in items:
         cursor.execute(
             "INSERT INTO inventory (name, quantity, unit, expiry_date, reorder_threshold) VALUES (?, ?, ?, ?, ?)",
             item
         )
         item_id = cursor.lastrowid
-        for i in range(14):
+
+        # 14 days of past sales: weekends sell more than weekdays
+        for i in range(1, 15):
             d = today - timedelta(days=i)
-            is_weekend = d.weekday() >= 5
-            if is_weekend:
-                quantity=random.randint(30, 60)
+            if d.weekday() >= 5:
+                quantity = rng.randint(30, 60)
             else:
-                quantity=random.randint(10,30)
+                quantity = rng.randint(10, 30)
             cursor.execute(
-            "INSERT INTO sales_history (item_id, date, quantity_sold) VALUES (?, ?, ?)",
-            (item_id, str(d), quantity)
+                "INSERT INTO sales_history (item_id, date, quantity_sold) VALUES (?, ?, ?)",
+                (item_id, str(d), quantity)
             )
+
     conn.commit()
     conn.close()
 
