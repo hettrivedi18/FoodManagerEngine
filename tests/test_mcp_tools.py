@@ -1,0 +1,34 @@
+"""The four v1 MCP tools still work, on their own v1 database."""
+import asyncio
+import json
+
+import pytest
+from fastmcp import Client
+
+import database
+import server
+
+STOCK = {"item_id", "name", "quantity", "unit", "expiry_date", "reorder_threshold"}
+FORECAST = {"item_id", "name", "predicted_quantity"}
+ORDER = {"item_id", "name", "current_quantity", "predicted_quantity", "recommended_order_qty", "is_waste_risk"}
+SATURDAY = {"target_date": "2026-12-26"}
+
+
+@pytest.mark.parametrize("tool, arguments, names, fields", [
+    ("get_inventory", {}, {"Chicken", "Rice", "Tomatoes", "Milk"}, STOCK),
+    ("check_waste_risk", {}, {"Tomatoes", "Milk"}, STOCK),
+    ("predict_demand", SATURDAY, {"Chicken", "Rice", "Tomatoes", "Milk"}, FORECAST),
+    ("recommend_order", SATURDAY, {"Chicken", "Rice", "Tomatoes", "Milk"}, ORDER),
+])
+def test_v1_tool(tmp_path, monkeypatch, tool, arguments, names, fields):
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "v1.db"))
+    database.init_db()
+    database.seed_sample_data()
+
+    async def call():
+        async with Client(server.mcp) as client:
+            return await client.call_tool(tool, arguments)
+
+    rows = json.loads(asyncio.run(call()).content[0].text)
+    assert {row["name"] for row in rows} == names
+    assert all(set(row) == fields for row in rows)

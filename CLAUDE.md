@@ -1,0 +1,80 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+Food Manager Engine is an MCP server for restaurant inventory: stock, waste risk, demand forecasts and order recommendations. It has a web dashboard branded **MISE**, the name of the longer-term product. `README.md` holds the design reasoning and `FUTURE_WORK.md` the planned work.
+
+## Commands
+
+Run everything from the repo root, because the default database path is relative.
+
+```bash
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
+
+python database.py    # create and seed food_manager.db (deletes all existing rows first)
+python server.py      # MCP server at http://127.0.0.1:8001/mcp
+python web_app.py     # dashboard at http://127.0.0.1:5000 (second terminal; needs server.py running)
+
+# v2 (separate database, pizzo.db)
+alembic upgrade head                                 # create or update the tables
+python -m fme.seed                                   # create the Pizzo demo shop; --reset replaces its data
+alembic revision --autogenerate --rev-id 0003 -m "what changed"   # after editing fme/models.py; review the result
+
+pytest                                               # all tests
+pytest tests/test_costing.py::test_cost_table        # one test
+```
+
+- On macOS, open the dashboard at `127.0.0.1:5000`, not `localhost:5000`: AirPlay Receiver also listens on port 5000 and answers `localhost` with a 403. To use another port: `flask --app web_app run -p 5055`.
+- `PIZZO_DB_URL` (e.g. `sqlite:////tmp/x.db`) points v2 at a different database. For v1, set `FOOD_DB_PATH`. It is read when `database.py` is imported, so set it before starting Python.
+- v1 seed dates are relative to the day of seeding. Reseed if everything shows as expired.
+
+### Tests
+
+`pytest` collects only `tests/`, and every test uses a temporary database. No linter is configured. **Don't run `test_client.py`: it hangs.** It starts `server.py` over stdio, while `server.py` now serves HTTP, and a stuck run can leave a server holding port 8001.
+
+To exercise the MCP tools without starting a server, connect a client in-process:
+
+```python
+from fastmcp import Client
+import server
+async with Client(server.mcp) as c:
+    await c.call_tool("recommend_order", {"target_date": "2026-12-26"})
+```
+
+## v2: `fme/`
+
+v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.md`. Phase A (models, scoping, costing, seed data) is in place. Nothing in v1 uses `fme/` yet.
+
+- **Restaurant scoping (`fme/db.py`):** app code must use `shop_session(engine, restaurant_id)`. It filters every ORM read, update and delete, fills in `restaurant_id` on new rows, and raises `ScopeError` for raw SQL, Core and bulk statements it can't filter. Don't work around it with `session.connection()`. `admin_session` is unfiltered and only for work that spans restaurants.
+- **New tables** inherit `ShopOwned` and list their foreign keys in `links`, which adds `restaurant_id` to each key so rows can't point at another shop. `settings` is the only shared table and holds global rules such as NY labor law; per-shop values (tax rate, time zone, wage region) go in `restaurant_settings`. A tax rate with no `sales_tax_confirmed_at` is a placeholder.
+- **Relationships are view-only.** Set the `*_id` columns yourself, and flush a parent before adding its children. `Deal.items` is JSON, so the database doesn't check its menu item ids.
+- **Money (`fme/costing.py`):** integer cents in the database, `Decimal` in calculations, never floats. Round only the final total, half-up. Work from pack price ÷ pack size, not a rounded unit cost: a rounded sauce price makes a medium pepperoni $2.57 instead of $2.56.
+- **Flour is 60% of a dough ball's weight** (`FLOUR_SHARE`). The cost table in `V2_PLAN.md` depends on it.
+
+## v1 architecture
+
+```
+browser (static/dashboard.js) -> Flask relay (web_app.py, :5000) -> MCP server (server.py, :8001) -> SQLite (database.py)
+```
+
+- **`server.py` holds all the business logic**, as FastMCP tools. The tools also call each other as plain functions: `recommend_order` builds on `predict_demand`, `get_inventory` and `check_waste_risk`.
+- **`web_app.py` is a thin relay** with no logic or database access. Each `/api/*` route opens a new MCP client, calls one tool and returns its JSON. A new tool needs its own route before the dashboard can use it. The `date` query parameter maps to the tools' `target_date`; it isn't validated, so a missing or malformed date returns a 500.
+- **`dashboard.js` is plain JavaScript with no build step.** Rings, forecast bars and the order table all render from `state.plan`, the `/api/recommend` response, so renaming a field in `recommend_order` breaks all three. The dashboard doesn't call `/api/predict`.
+- **"Sous", the dashboard assistant, is not an LLM.** `handleCommand` matches keywords by regex and fills in templates from live data.
+
+## v1 behavior to preserve
+
+- Forecasting fits a separate linear regression per item on every call, with `is_weekend` as the only feature. All weekdays therefore get the same prediction, as do both weekend days. An item with no sales history makes `predict_demand` and `recommend_order` fail for every item.
+- `is_waste_risk` is informational and deliberately does not reduce the order quantity: running out is considered worse than slight overstock.
+- `reorder_threshold` is stored but not used by any logic.
+- Dates are ISO `YYYY-MM-DD` strings throughout, and SQL compares them as text.
+- The 3-day waste window is set in `check_waste_risk` and repeated as text in `dashboard.js` and `index.html`.
+
+## README is out of date on
+
+- Transport: it says stdio, but the server uses HTTP on port 8001.
+- Frontend: it says there is none, but the dashboard exists.
+- `test_client.py`: it recommends the script for testing, but the script no longer works (see Tests).

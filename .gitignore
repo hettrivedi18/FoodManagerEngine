@@ -3,6 +3,9 @@ __pycache__/
 *.pyc
 # local data and secrets
 *.db
+*.db-journal
+*.db-wal
+*.db-shm
 .env
 .pytest_cache/
 .DS_Store

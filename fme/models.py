@@ -1,0 +1,386 @@
+"""Database tables for v2.
+
+Every table except `settings` belongs to one restaurant. Links between tables
+include restaurant_id, so the database itself refuses a row that points at
+another restaurant's data.
+"""
+from datetime import date, datetime, time, timezone
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import (
+    JSON, CheckConstraint, ForeignKey, ForeignKeyConstraint, Integer, MetaData,
+    String, Text, UniqueConstraint,
+)
+from sqlalchemy.orm import (
+    DeclarativeBase, Mapped, declared_attr, mapped_column, relationship, validates,
+)
+from sqlalchemy.types import TypeDecorator
+
+
+class Cents(TypeDecorator):
+    """Money as whole cents. Refuses anything that isn't an int."""
+    impl = Integer
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is not None and type(value) is not int:
+            raise TypeError(f"Money must be whole cents (int), got {value!r}")
+        return value
+
+
+class ExactDecimal(TypeDecorator):
+    """A Decimal stored as text, because SQLite would store it as a float."""
+    impl = String(40)
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if type(value) not in (Decimal, int):
+            raise TypeError(f"Use Decimal, not {type(value).__name__}: {value!r}")
+        return str(value)
+
+    def process_result_value(self, value, dialect):
+        return None if value is None else Decimal(value)
+
+
+def utcnow():
+    """Current UTC time without tzinfo, which SQLite can't store."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def one_of(column, *values):
+    allowed = ", ".join(f"'{v}'" for v in values)
+    return CheckConstraint(f"{column} IN ({allowed})", name=column)
+
+
+JOBS = ("dough_maker", "pizza_maker", "oven", "cashier", "driver", "dishwasher")
+SIZES = ("large", "medium")
+
+
+class Base(DeclarativeBase):
+    metadata = MetaData(naming_convention={
+        "pk": "pk_%(table_name)s",
+        "fk": "fk_%(table_name)s_%(column_0_N_name)s",
+        "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+        "ix": "ix_%(table_name)s_%(column_0_N_name)s",
+        "ck": "ck_%(table_name)s_%(constraint_name)s",
+    })
+
+
+class ShopOwned:
+    """Mixin for tables that belong to one restaurant.
+
+    `links` maps a column to the table it points at, always within the same
+    restaurant. `rules` holds any extra constraints.
+    """
+    links = {}
+    rules = ()
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    @declared_attr
+    def restaurant_id(cls) -> Mapped[int]:
+        return mapped_column(ForeignKey("restaurants.id"))
+
+    @declared_attr.directive
+    def __table_args__(cls):
+        return (
+            UniqueConstraint("restaurant_id", "id"),
+            *(
+                ForeignKeyConstraint(
+                    ["restaurant_id", column],
+                    [f"{table}.restaurant_id", f"{table}.id"],
+                )
+                for column, table in cls.links.items()
+            ),
+            *cls.rules,
+        )
+
+
+class Restaurant(Base):
+    __tablename__ = "restaurants"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(60), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Setting(Base):
+    """Rules shared by every restaurant, such as NY minimum wage, by start date."""
+    __tablename__ = "settings"
+    __table_args__ = (UniqueConstraint("key", "effective_on"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(80))
+    value: Mapped[str] = mapped_column(Text)
+    effective_on: Mapped[date]
+
+
+class RestaurantSettings(ShopOwned, Base):
+    """One restaurant's own settings, one row each."""
+    __tablename__ = "restaurant_settings"
+    rules = (one_of("wage_region", "upstate", "downstate"), UniqueConstraint("restaurant_id"))
+
+    sales_tax_rate: Mapped[Decimal] = mapped_column(ExactDecimal)  # 0.0875 means 8.75%
+    sales_tax_confirmed_at: Mapped[datetime | None]  # empty = placeholder, manager must confirm
+    time_zone: Mapped[str] = mapped_column(String(60))
+    wage_region: Mapped[str] = mapped_column(String(10))
+    morning_check_time: Mapped[time] = mapped_column(default=time(9, 0))  # in time_zone
+
+    @validates("sales_tax_rate")
+    def _check_rate(self, _key, rate):
+        if not 0 <= rate < 1:
+            raise ValueError(f"Write the tax rate as a fraction, like 0.0875 for 8.75%, not {rate}")
+        return rate
+
+    @validates("time_zone")
+    def _check_time_zone(self, _key, name):
+        ZoneInfo(name)  # raises if there is no such time zone
+        return name
+
+
+# ---------- People ----------
+
+class User(ShopOwned, Base):
+    __tablename__ = "users"
+    rules = (one_of("role", "manager", "staff"),)
+
+    email: Mapped[str] = mapped_column(String(254), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    role: Mapped[str] = mapped_column(String(20))
+    password_hash: Mapped[str | None] = mapped_column(String(255))  # set in Phase B
+    active: Mapped[bool] = mapped_column(default=True)
+
+
+class StaffProfile(ShopOwned, Base):
+    __tablename__ = "staff_profiles"
+    links = {"user_id": "users"}
+    rules = (one_of("job", *JOBS), UniqueConstraint("user_id"))
+
+    user_id: Mapped[int]
+    job: Mapped[str] = mapped_column(String(20))
+    hourly_wage_cents: Mapped[int] = mapped_column(Cents)
+    hired_on: Mapped[date]
+
+
+# ---------- Ingredients, recipes and menu ----------
+
+class Ingredient(ShopOwned, Base):
+    __tablename__ = "ingredients"
+    rules = (one_of("unit", "lb", "oz", "each"), UniqueConstraint("restaurant_id", "name"))
+
+    name: Mapped[str] = mapped_column(String(120))
+    unit: Mapped[str] = mapped_column(String(10))
+    pack_label: Mapped[str] = mapped_column(String(80))
+    pack_size: Mapped[Decimal] = mapped_column(ExactDecimal)  # in `unit`
+    pack_price_cents: Mapped[int] = mapped_column(Cents)
+
+    @property
+    def unit_cost(self):
+        """Dollars per unit, for display. Costing works from the pack price."""
+        return Decimal(self.pack_price_cents) / 100 / self.pack_size
+
+
+class PriceHistory(ShopOwned, Base):
+    __tablename__ = "price_history"
+    links = {"ingredient_id": "ingredients"}
+
+    ingredient_id: Mapped[int]
+    pack_size: Mapped[Decimal] = mapped_column(ExactDecimal)
+    pack_price_cents: Mapped[int] = mapped_column(Cents)
+    effective_on: Mapped[date]
+
+
+class Recipe(ShopOwned, Base):
+    __tablename__ = "recipes"
+    rules = (one_of("size", *SIZES), UniqueConstraint("restaurant_id", "name"))
+
+    name: Mapped[str] = mapped_column(String(120))
+    size: Mapped[str] = mapped_column(String(10))
+    dough_ball_oz: Mapped[Decimal] = mapped_column(ExactDecimal)
+
+    lines: Mapped[list["RecipeLine"]] = relationship(viewonly=True, order_by="RecipeLine.id")
+
+
+class RecipeLine(ShopOwned, Base):
+    """One ingredient in a pie, including the box."""
+    __tablename__ = "recipe_lines"
+    links = {"recipe_id": "recipes", "ingredient_id": "ingredients"}
+    rules = (one_of("unit", "lb", "oz", "each"), UniqueConstraint("recipe_id", "ingredient_id"))
+
+    recipe_id: Mapped[int]
+    ingredient_id: Mapped[int]
+    portion: Mapped[Decimal] = mapped_column(ExactDecimal)
+    unit: Mapped[str] = mapped_column(String(10))
+
+    ingredient: Mapped[Ingredient] = relationship(viewonly=True)
+
+
+class MenuItem(ShopOwned, Base):
+    __tablename__ = "menu_items"
+    links = {"recipe_id": "recipes"}
+    rules = (UniqueConstraint("restaurant_id", "name"),)
+
+    recipe_id: Mapped[int]
+    name: Mapped[str] = mapped_column(String(120))
+    price_cents: Mapped[int] = mapped_column(Cents)
+    active: Mapped[bool] = mapped_column(default=True)
+
+    recipe: Mapped[Recipe] = relationship(viewonly=True)
+
+
+# ---------- Daily operations ----------
+
+class DailySale(ShopOwned, Base):
+    __tablename__ = "daily_sales"
+    links = {"menu_item_id": "menu_items"}
+    rules = (UniqueConstraint("menu_item_id", "sold_on"),)
+
+    menu_item_id: Mapped[int]
+    sold_on: Mapped[date]
+    quantity: Mapped[int]
+
+
+class InventoryCount(ShopOwned, Base):
+    __tablename__ = "inventory_counts"
+    links = {"ingredient_id": "ingredients"}
+
+    ingredient_id: Mapped[int]
+    counted_on: Mapped[date]
+    quantity: Mapped[Decimal] = mapped_column(ExactDecimal)  # in the ingredient's unit
+
+
+class DoughBatch(ShopOwned, Base):
+    __tablename__ = "dough_batches"
+    rules = (one_of("size", *SIZES),)
+
+    made_on: Mapped[date]
+    size: Mapped[str] = mapped_column(String(10))
+    balls: Mapped[int]
+
+
+class Event(ShopOwned, Base):
+    __tablename__ = "events"
+    rules = (one_of("kind", "holiday", "game", "custom"),)
+
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(20))
+    event_date: Mapped[date]
+
+
+class Deal(ShopOwned, Base):
+    __tablename__ = "deals"
+    rules = (one_of("status", "draft", "live", "ended"),)
+
+    title: Mapped[str] = mapped_column(String(120))
+    items: Mapped[list] = mapped_column(JSON)  # [{"menu_item_id": 1, "quantity": 2}]
+    price_cents: Mapped[int] = mapped_column(Cents)
+    starts_on: Mapped[date]
+    ends_on: Mapped[date]
+    weekdays: Mapped[list] = mapped_column(JSON)  # 0 = Monday
+    status: Mapped[str] = mapped_column(String(10), default="draft")
+
+
+# ---------- Buying ----------
+
+class Supplier(ShopOwned, Base):
+    __tablename__ = "suppliers"
+
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str | None] = mapped_column(String(254))
+    phone: Mapped[str | None] = mapped_column(String(40))
+
+
+class Order(ShopOwned, Base):
+    __tablename__ = "orders"
+    links = {"supplier_id": "suppliers"}
+    rules = (one_of("status", "draft", "approved", "sent", "received"),)
+
+    supplier_id: Mapped[int]
+    status: Mapped[str] = mapped_column(String(10), default="draft")
+    needed_on: Mapped[date | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class OrderLine(ShopOwned, Base):
+    __tablename__ = "order_lines"
+    links = {"order_id": "orders", "ingredient_id": "ingredients"}
+
+    order_id: Mapped[int]
+    ingredient_id: Mapped[int]
+    packs: Mapped[int]
+    pack_price_cents: Mapped[int] = mapped_column(Cents)
+
+
+class Bill(ShopOwned, Base):
+    __tablename__ = "bills"
+    links = {"supplier_id": "suppliers", "order_id": "orders"}
+
+    supplier_id: Mapped[int]
+    order_id: Mapped[int | None]
+    number: Mapped[str | None] = mapped_column(String(60))
+    total_cents: Mapped[int] = mapped_column(Cents)
+    billed_on: Mapped[date]
+    due_on: Mapped[date | None]
+    paid_on: Mapped[date | None]
+
+
+# ---------- Scheduling ----------
+
+class Schedule(ShopOwned, Base):
+    __tablename__ = "schedules"
+    rules = (one_of("status", "draft", "published"), UniqueConstraint("restaurant_id", "week_start"))
+
+    week_start: Mapped[date]
+    status: Mapped[str] = mapped_column(String(10), default="draft")
+
+
+class Shift(ShopOwned, Base):
+    __tablename__ = "shifts"
+    links = {"schedule_id": "schedules", "staff_profile_id": "staff_profiles"}
+    rules = (one_of("job", *JOBS),)
+
+    schedule_id: Mapped[int]
+    staff_profile_id: Mapped[int | None]  # empty = needs cover
+    job: Mapped[str] = mapped_column(String(20))
+    starts_at: Mapped[datetime]
+    ends_at: Mapped[datetime]
+
+
+class Request(ShopOwned, Base):
+    __tablename__ = "requests"
+    links = {"staff_profile_id": "staff_profiles", "shift_id": "shifts"}
+    rules = (
+        one_of("kind", "sick", "time_off", "swap", "pay_advance"),
+        one_of("status", "pending", "approved", "denied"),
+    )
+
+    staff_profile_id: Mapped[int]
+    shift_id: Mapped[int | None]
+    kind: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(10), default="pending")
+    details: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Notification(ShopOwned, Base):
+    __tablename__ = "notifications"
+    links = {"user_id": "users"}
+
+    user_id: Mapped[int]
+    message: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    read_at: Mapped[datetime | None]
+
+
+class AuditLog(ShopOwned, Base):
+    __tablename__ = "audit_log"
+    links = {"user_id": "users"}
+
+    user_id: Mapped[int | None]
+    action: Mapped[str] = mapped_column(String(80))
+    details: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)

@@ -45,6 +45,7 @@ These are **demo prices** for seeding. The real app updates them from supplier b
 | Medium pepperoni | $2.56 | $15.49 | 16.5% |
 
 Formula: `cost = Σ (portion × unit cost) + box`. `food cost % = cost ÷ menu price`.
+Round only the final total, half-up.
 When a supplier bill changes a unit price, every recipe cost updates automatically.
 
 ---
@@ -52,7 +53,7 @@ When a supplier bill changes a unit price, every recipe cost updates automatical
 ## Pizza superpowers (what makes the demo special)
 
 1. **Dough-ball planner.** Dough cold-ferments for 1–3 days, so the shop must decide *today* how much to make for the weekend. The engine forecasts pies by size **2 days ahead** and says: *"Make 84 large + 40 medium dough balls tonight for Saturday. That needs 89 lb of flour; you have 61 lb, so order one 50 lb bag."* Dough older than 3 days is flagged as waste risk.
-2. **Live recipe costing.** Every pie's cost and food cost % is calculated from recipe cards plus the latest bill prices. Alert: *"Mozzarella up $0.30/lb: large cheese now costs $3.58 (19.9%)."*
+2. **Live recipe costing.** Every pie's cost and food cost % is calculated from recipe cards plus the latest bill prices. Alert: *"Mozzarella up $0.30/lb: large cheese now costs $3.57 (19.8%)."*
 3. **Cheese check (ideal vs. actual).** Pies sold × recipe = what you *should* have used. Inventory counts = what you *did* use. *"This week you used 18 lb more mozzarella than your recipes say. That's about $47. Check portioning."* This is a real metric pizzerias track, and an impressive demo.
 4. **Game-day and event forecasting.** Bills home games, the Super Bowl, Friday nights, holidays and active deals are inputs to the forecast. Each forecast says *why*: *"+40% large pies: Bills home game Sunday."*
 5. **Deal profit check.** Before publishing *"2 large pepperoni for $30,"* the app shows: cost $8.12, food cost 27.1%, versus 20.3% at full price. The manager decides with real numbers.
@@ -75,7 +76,7 @@ When a supplier bill changes a unit price, every recipe cost updates automatical
 | Audit log | Logins, order approvals, price changes, schedule publishes, wage changes |
 | MCP safety | MCP tools read data or create **drafts** only. A logged-in manager approves |
 
-**Manager sees:** Today · Dough plan · Inventory · Orders (draft → approved → sent → received) · Bills (paid/unpaid) · Recipes & costs · Sales & tax summary (tax rate is a setting) · Staff · Schedule · Requests · Deals.
+**Manager sees:** Today · Dough plan · Inventory · Orders (draft → approved → sent → received) · Bills (paid/unpaid) · Recipes & costs · Sales & tax summary (each shop sets its own tax rate in `restaurant_settings`) · Staff · Schedule · Requests · Deals.
 
 **Staff sees:** My shifts · Availability · Requests (sick call-out, time off, swap, pay advance; each pending, approved or denied) · My hours (overtime, sick-leave balance, *estimated* pay, clearly labeled) · Documents · Notifications.
 
@@ -140,9 +141,12 @@ No real payroll or tax filing in v2.
 ---
 
 ## Data model
-`restaurants`, `users`, `staff_profiles`, `ingredients` (unit, unit cost), `price_history`, `recipes` + `recipe_lines` (pie size → ingredient portions), `menu_items` (price), `daily_sales` (pies sold by item), `inventory_counts`, `dough_batches` (made date, balls, size), `suppliers`, `orders` + `order_lines`, `bills`, `events` (holiday / game / custom), `deals`, `shifts`, `schedules`, `requests`, `notifications`, `audit_log`, `settings`.
+`restaurants`, `users`, `staff_profiles`, `ingredients` (unit, unit cost), `price_history`, `recipes` + `recipe_lines` (pie size → ingredient portions), `menu_items` (price), `daily_sales` (pies sold by item), `inventory_counts`, `dough_batches` (made date, balls, size), `suppliers`, `orders` + `order_lines`, `bills`, `events` (holiday / game / custom), `deals`, `shifts`, `schedules`, `requests`, `notifications`, `audit_log`, `restaurant_settings`, `settings`.
 
 Every table except `settings` has `restaurant_id`.
+
+- `settings`: global rules shared by every shop, such as the NY labor rules, with effective dates.
+- `restaurant_settings`: one row per shop, with `sales_tax_rate`, `sales_tax_confirmed_at` (empty until the manager confirms the rate), `time_zone` (e.g. `America/New_York`), `wage_region` (upstate/downstate) and `morning_check_time` (default 09:00).
 
 **Seed data:** Pizzo with 1 manager, 6 staff, the recipes above, and **120 days** of pie sales with realistic patterns (Friday/Saturday peaks, Bills home games, Super Bowl, holidays, two past deals), so the forecast has something real to learn.
 
