@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · Food Manager Engine</title>
+</head>
+<body>
+  {% if current_user.is_authenticated %}
+  <nav>
+    {% if current_user.role == "manager" %}
+    <a href="{{ url_for('pages.today') }}">Today</a>
+    <a href="{{ url_for('pages.staff') }}">Staff</a>
+    {% else %}
+    <a href="{{ url_for('pages.my_shifts') }}">My shifts</a>
+    {% endif %}
+    <form method="post" action="{{ url_for('auth.logout') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button>Log out {{ current_user.name }}</button>
+    </form>
+  </nav>
+  {% endif %}
+  <main>
+    <h1>{{ self.title() }}</h1>
+    {% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

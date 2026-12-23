@@ -32,3 +32,12 @@ def test_v1_tool(tmp_path, monkeypatch, tool, arguments, names, fields):
     rows = json.loads(asyncio.run(call()).content[0].text)
     assert {row["name"] for row in rows} == names
     assert all(set(row) == fields for row in rows)
+
+
+def test_only_the_known_read_only_tools_exist():
+    """AI tools may read data or create drafts, never approve or change it. Review any addition."""
+    async def names():
+        async with Client(server.mcp) as client:
+            return {tool.name for tool in await client.list_tools()}
+
+    assert asyncio.run(names()) == {"get_inventory", "check_waste_risk", "predict_demand", "recommend_order"}

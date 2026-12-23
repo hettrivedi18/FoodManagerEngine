@@ -21,7 +21,10 @@ python web_app.py     # dashboard at http://127.0.0.1:5000 (second terminal; nee
 # v2 (separate database, pizzo.db)
 alembic upgrade head                                 # create or update the tables
 python -m fme.seed                                   # create the Pizzo demo shop; --reset replaces its data
-alembic revision --autogenerate --rev-id 0003 -m "what changed"   # after editing fme/models.py; review the result
+cp .env.example .env                                 # then fill in SECRET_KEY; for local http set COOKIE_SECURE=false
+python -m fme.set_password maria@pizzo.example       # set a manager's password; needed after every --reset
+flask --app fme.web run -p 5001                      # v2 web app at http://127.0.0.1:5001
+alembic revision --autogenerate --rev-id 0004 -m "what changed"   # after editing fme/models.py; review the result
 
 pytest                                               # all tests
 pytest tests/test_costing.py::test_cost_table        # one test
@@ -46,13 +49,24 @@ async with Client(server.mcp) as c:
 
 ## v2: `fme/`
 
-v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.md`. Phase A (models, scoping, costing, seed data) is in place. Nothing in v1 uses `fme/` yet.
+v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.md`. Phases A (models, scoping, costing, seed data) and B (login, roles, invites, password resets, audit log) are in place. Nothing in v1 uses `fme/` yet.
 
 - **Restaurant scoping (`fme/db.py`):** app code must use `shop_session(engine, restaurant_id)`. It filters every ORM read, update and delete, fills in `restaurant_id` on new rows, and raises `ScopeError` for raw SQL, Core and bulk statements it can't filter. Don't work around it with `session.connection()`. `admin_session` is unfiltered and only for work that spans restaurants.
 - **New tables** inherit `ShopOwned` and list their foreign keys in `links`, which adds `restaurant_id` to each key so rows can't point at another shop. `settings` is the only shared table and holds global rules such as NY labor law; per-shop values (tax rate, time zone, wage region) go in `restaurant_settings`. A tax rate with no `sales_tax_confirmed_at` is a placeholder.
 - **Relationships are view-only.** Set the `*_id` columns yourself, and flush a parent before adding its children. `Deal.items` is JSON, so the database doesn't check its menu item ids.
 - **Money (`fme/costing.py`):** integer cents in the database, `Decimal` in calculations, never floats. Round only the final total, half-up. Work from pack price ÷ pack size, not a rounded unit cost: a rounded sauce price makes a medium pepperoni $2.57 instead of $2.56.
 - **Flour is 60% of a dough ball's weight** (`FLOUR_SHARE`). The cost table in `V2_PLAN.md` depends on it.
+
+### v2 web app: `fme/web/`
+
+- **Every page needs a login** unless its view is marked `@public`. Give every manager page `@role_required("manager")`. `tests/test_roles.py` checks all routes and fails if staff can open a page that isn't on its lists.
+- **Database access in a view:** use `g.db`, a `shop_session` for the logged-in user's restaurant. Only `find_user` and `find_token` in `fme/security.py` search across restaurants, because login and links don't know the restaurant yet.
+- **Forms** need the hidden `csrf_token` field.
+- **Passwords:** change them only through `set_password()`, which also ends the user's sessions and cancels their unused links.
+- **Audit:** call `record_audit()` before the commit that saves the change, for logins, order approvals, price changes, schedule publishes and wage changes. Never pass it passwords or link tokens.
+- **Email** goes through `send_mail()`; commit first. `MAIL_BACKEND=outbox` stores working reset links in plain text, so never use it in production.
+- **Rate limits** are kept in memory and use the client's IP address. Running several processes needs shared storage, and running behind a proxy needs `ProxyFix`.
+- **MCP tools** may read data or create drafts, never approve anything.
 
 ## v1 architecture
 

@@ -1,0 +1,86 @@
+"""The v2 web app.
+
+    flask --app fme.web run -p 5001
+
+Settings come from .env (see .env.example) or environment variables. Every page
+needs a login unless its view is marked @public.
+"""
+import os
+from datetime import timedelta
+from pathlib import Path
+
+from dotenv import dotenv_values
+from flask import Flask, render_template
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from flask_wtf.csrf import CSRFProtect
+from werkzeug.exceptions import HTTPException
+
+from fme.db import make_engine
+from fme.mail import BACKENDS
+
+ENV_FILE = Path(__file__).resolve().parent.parent.parent / ".env"
+SESSION_HOURS = 8
+
+
+def load_config():
+    env = {**dotenv_values(ENV_FILE), **os.environ}
+
+    def required(name, hint):
+        if not env.get(name):
+            raise RuntimeError(f"{name} is not set. {hint} See .env.example.")
+        return env[name]
+
+    config = {
+        "SECRET_KEY": required("SECRET_KEY", "The app needs it to sign login cookies."),
+        "BASE_URL": required("BASE_URL", "Links in emails start with it.").rstrip("/"),
+        "MAIL_BACKEND": required("MAIL_BACKEND", "Use outbox for development or smtp."),
+        "SMTP_HOST": env.get("SMTP_HOST"),
+        "SMTP_PORT": int(env.get("SMTP_PORT") or 587),
+        "SMTP_USER": env.get("SMTP_USER"),
+        "SMTP_PASSWORD": env.get("SMTP_PASSWORD"),
+        "SMTP_FROM": env.get("SMTP_FROM"),
+        "SESSION_COOKIE_HTTPONLY": True,
+        "SESSION_COOKIE_SECURE": (env.get("COOKIE_SECURE") or "true").lower() not in ("false", "0", "no"),
+        "SESSION_COOKIE_SAMESITE": "Lax",
+        "PERMANENT_SESSION_LIFETIME": timedelta(hours=SESSION_HOURS),
+        "SESSION_REFRESH_EACH_REQUEST": False,
+        "WTF_CSRF_TIME_LIMIT": None,  # valid as long as the session
+        "MAX_CONTENT_LENGTH": 64 * 1024,
+    }
+    if len(config["SECRET_KEY"]) < 32:
+        raise RuntimeError("SECRET_KEY is too short. Use at least 32 random characters.")
+    if config["MAIL_BACKEND"] not in BACKENDS:
+        raise RuntimeError(f"MAIL_BACKEND must be one of: {', '.join(BACKENDS)}")
+    if config["MAIL_BACKEND"] == "smtp":
+        required("SMTP_HOST", "MAIL_BACKEND=smtp needs it.")
+        required("SMTP_FROM", "MAIL_BACKEND=smtp needs it.")
+    return config
+
+
+def create_app():
+    from fme.web import auth, pages
+
+    app = Flask(__name__, static_folder=None)
+    app.config.update(load_config())
+    app.extensions["engine"] = make_engine()
+    # Counts are kept in memory, so limits only hold with one server process.
+    app.extensions["rate_limiter"] = Limiter(get_remote_address, app=app, storage_uri="memory://")
+    CSRFProtect(app)
+    auth.init_app(app)
+    app.register_blueprint(auth.bp)
+    app.register_blueprint(pages.bp)
+
+    @app.errorhandler(HTTPException)
+    def show_error(error):
+        return render_template("error.html", error=error), error.code
+
+    @app.after_request
+    def add_headers(response):
+        response.headers["Cache-Control"] = "no-store"  # no private pages via the Back button
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "same-origin"  # reset links stay out of other sites' logs
+        return response
+
+    return app

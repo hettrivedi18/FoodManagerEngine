@@ -1,10 +1,15 @@
-from datetime import date
+import re
+import time
+from datetime import date, timedelta
 
 import pytest
+from sqlalchemy import select
 
-from fme.db import make_engine
-from fme.models import Base
+from fme.db import admin_session, make_engine, shop_session
+from fme.models import Base, Restaurant, User, utcnow
+from fme.security import find_user, set_password
 from fme.seed import seed
+from fme.web import create_app
 
 END_DATE = date(2026, 12, 22)
 
@@ -27,3 +32,87 @@ def engine():
 def pizzo(engine):
     """Id of a freshly seeded Pizzo."""
     return seed(engine, END_DATE)
+
+
+# ---------- Web app ----------
+
+PASSWORD = "correct horse battery"
+MANAGER, STAFF = "maria@pizzo.example", "sam@pizzo.example"
+
+
+@pytest.fixture(autouse=True)
+def web_settings(tmp_path, monkeypatch):
+    """Fixed settings, ignoring the developer's own .env."""
+    monkeypatch.setattr("fme.web.ENV_FILE", tmp_path / "no.env")
+    for name in ("COOKIE_SECURE", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SECRET_KEY", "test-only-" * 4)
+    monkeypatch.setenv("BASE_URL", "https://shop.example")
+    monkeypatch.setenv("MAIL_BACKEND", "outbox")
+
+
+@pytest.fixture
+def app(engine, pizzo):
+    """The web app on a seeded Pizzo, where Maria and Sam have PASSWORD."""
+    with shop_session(engine, pizzo) as session:
+        for email in (MANAGER, STAFF):
+            set_password(session, session.scalar(select(User).where(User.email == email)), PASSWORD)
+        session.commit()
+    app = create_app()
+    app.config["WTF_CSRF_ENABLED"] = False  # test_csrf.py turns it back on
+    yield app
+    app.extensions["engine"].dispose()
+
+
+@pytest.fixture
+def client(app):
+    return app.test_client()
+
+
+@pytest.fixture
+def log_in(app):
+    """log_in(email) returns a new logged-in browser."""
+    def log_in(email, password=PASSWORD):
+        client = app.test_client()
+        assert try_login(client, email, password).status_code == 302
+        return client
+    return log_in
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """clock(seconds) moves time forward for cookies, limits and links."""
+    real, moved = time.time, [0]
+    monkeypatch.setattr(time, "time", lambda: real() + moved[0])
+    monkeypatch.setattr("fme.security.utcnow", lambda: utcnow() + timedelta(seconds=moved[0]))
+
+    def forward(seconds):
+        moved[0] += seconds
+    return forward
+
+
+@pytest.fixture
+def other_shop(engine, pizzo):
+    """A second restaurant with a manager and one staff member. Returns their ids."""
+    with admin_session(engine) as session:
+        shop = Restaurant(slug="other", name="Other")
+        session.add(shop)
+        session.flush()
+        people = [User(restaurant_id=shop.id, email=f"{role}@other.example", name=role, role=role)
+                  for role in ("manager", "staff")]
+        session.add_all(people)
+        session.commit()
+        return shop.id, *(person.id for person in people)
+
+
+def try_login(client, email, password=PASSWORD):
+    return client.post("/login", data={"email": email, "password": password})
+
+
+def user(engine, email):
+    return find_user(engine, email)
+
+
+def link_in(text, purpose):
+    """The path of the link in an email or page."""
+    return re.search(rf"https://shop\.example(/{purpose}/[\w-]+)", text).group(1)

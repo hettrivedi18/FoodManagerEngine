@@ -151,8 +151,37 @@ class User(ShopOwned, Base):
     email: Mapped[str] = mapped_column(String(254), unique=True)
     name: Mapped[str] = mapped_column(String(120))
     role: Mapped[str] = mapped_column(String(20))
-    password_hash: Mapped[str | None] = mapped_column(String(255))  # set in Phase B
+    password_hash: Mapped[str | None] = mapped_column(String(255))  # empty = invited, no password yet
+    session_key: Mapped[str | None] = mapped_column(String(64))  # changing it ends the user's sessions
     active: Mapped[bool] = mapped_column(default=True)
+
+    @validates("email")
+    def _lowercase_email(self, _key, email):
+        return email.strip().lower()
+
+
+class AccountToken(ShopOwned, Base):
+    """A one-time invite or password reset link. Only the token's hash is stored."""
+    __tablename__ = "account_tokens"
+    links = {"user_id": "users"}
+    rules = (one_of("purpose", "invite", "reset"),)
+
+    user_id: Mapped[int]
+    purpose: Mapped[str] = mapped_column(String(10))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime]
+    used_at: Mapped[datetime | None]  # also set when the link is cancelled
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Outbox(ShopOwned, Base):
+    """Emails saved instead of sent, for development. They contain working links."""
+    __tablename__ = "outbox"
+
+    to_email: Mapped[str] = mapped_column(String(254))
+    subject: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class StaffProfile(ShopOwned, Base):
