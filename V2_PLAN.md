@@ -138,10 +138,37 @@ No real payroll or tax filing in v2.
 - Live deals feed the forecast.
 - **Website connection (optional):** a public, read-only `/r/<slug>/deals.json` and a one-line embed snippet the shop can paste into its own website. Live deals only, no private data.
 
+### 9:00 AM Morning Check (automatic, every day)
+Before the shop opens, the engine runs a daily check and puts a **Morning Brief** at the top of Today. It also notifies the manager.
+
+**Goals (set by the manager, per day or week):** sales target, food cost % target, labor cost % target, waste target (lb or $). The brief shows yesterday's results against each goal: hit or missed, and by how much.
+
+**What it checks:**
+| Check | Example line in the brief |
+|---|---|
+| Complaints | "2 new complaints: cold pizza (delivery), wrong order. Both Friday 8–9pm." |
+| Staff requests and call-outs | "Maria called in sick for tonight; 2 available covers." |
+| Waste risk | "Dough from Sunday expires today: 12 balls." |
+| Low stock vs. forecast | "Mozzarella: 22 lb on hand, 31 lb needed by Saturday." |
+| Today's dough plan | "Make 84 large + 40 medium tonight for Saturday." |
+| Schedule rule warnings | "Jake would hit 42 hours this week." |
+| Unpaid bills due soon | "Sysco bill $612 due Friday." |
+| Live and ending deals | "'2 large for $30' ends Sunday." |
+| Goals | "Yesterday: sales $2,140 (goal $2,000 ✓), food cost 27% (goal 26% ✗)." |
+
+**Complaints:** staff or the manager log a complaint in seconds (type: late, cold, wrong order, quality, staff; channel: phone, in person, delivery app, review; optional order note). The brief groups repeats so patterns stand out: *"3 'cold pizza' complaints this week, all delivery after 8pm."*
+
+**How it's built:**
+- A scheduler (`APScheduler`) runs `morning_check(restaurant_id)` at 9:00 AM in the restaurant's own time zone (a setting).
+- Every brief is saved, so the manager can look back.
+- The check **only reads and reports**. It never changes orders or schedules by itself; suggested actions are one-tap buttons the manager confirms.
+- An MCP tool, `get_morning_brief`, lets Sous answer "What do I need to know today?"
+- Tests: a fixed seed date produces a known brief (each check has a test).
+
 ---
 
 ## Data model
-`restaurants`, `users`, `staff_profiles`, `ingredients` (unit, unit cost), `price_history`, `recipes` + `recipe_lines` (pie size → ingredient portions), `menu_items` (price), `daily_sales` (pies sold by item), `inventory_counts`, `dough_batches` (made date, balls, size), `suppliers`, `orders` + `order_lines`, `bills`, `events` (holiday / game / custom), `deals`, `shifts`, `schedules`, `requests`, `notifications`, `audit_log`, `restaurant_settings`, `settings`.
+`restaurants`, `users`, `staff_profiles`, `ingredients` (unit, unit cost), `price_history`, `recipes` + `recipe_lines` (pie size → ingredient portions), `menu_items` (price), `daily_sales` (pies sold by item), `inventory_counts`, `dough_batches` (made date, balls, size), `suppliers`, `orders` + `order_lines`, `bills`, `events` (holiday / game / custom), `deals`, `shifts`, `schedules`, `requests`, `notifications`, `complaints`, `goals`, `morning_briefs`, `audit_log`, `restaurant_settings`, `settings`.
 
 Every table except `settings` has `restaurant_id`.
 
@@ -159,9 +186,9 @@ Every table except `settings` has `restaurant_id`.
 | **A. Foundation** | Models, Alembic, restaurant scoping, pizza seed data | Test proves restaurant A can't read B; recipe cost test matches the table above |
 | **B. Security** | Login, invites, roles, CSRF, rate limit, audit log | Tests: wrong password, lockout after 5, staff blocked from manager pages |
 | **C. Web app shell** | Login page with logos, sidebar, Today board, mobile layout | Reviewed on phone and laptop screenshots |
-| **D. Pizza core** | Recipes & live costing, dough planner, cheese check, orders, bills | Dough plan and cheese variance have tests with known answers |
+| **D. Pizza core** | Recipes & live costing, dough planner, cheese check, orders, bills, complaints log, goals | Dough plan and cheese variance have tests with known answers |
 | **E. Staff** | Staff portal, schedule builder, requests, NY rule warnings | One test per NY rule |
-| **F. Forecast + deals** | Events, gradient boosting vs. baseline (MAE, time split), "why" text, deals with profit check, public feed | MAE table in README; deals.json shows live deals only |
+| **F. Forecast + deals + Morning Check** | Events, gradient boosting vs. baseline (MAE, time split), "why" text, deals with profit check, public feed, 9 AM Morning Brief | MAE table in README; deals.json shows live deals only |
 | **G. Demo** | README with screenshots, 60-second video | A stranger runs it in 5 minutes |
 
 ---
@@ -199,7 +226,7 @@ Goal: everything Kronos-style tools make slow becomes instant.
 
 ## 30-second demo
 1. Open the app: Pizzo logo, bright login.
-2. Manager logs in → Today: *"Bills game Sunday: +40% large pies. Make 84 large dough balls tonight."*
+2. Manager logs in → Today opens with the **9 AM Morning Brief**: *"Bills game Sunday: +40% large pies. Make 84 large dough balls tonight."*
 3. Cheese check: *"18 lb over recipe this week (~$47)."*
 4. Create "2 large pepperoni for $30" → profit check shows 27.1% → publish → it appears on a sample website.
 5. Staff phone: call in sick → manager gets a request with two suggested covers who won't hit overtime.

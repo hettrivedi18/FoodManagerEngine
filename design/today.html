@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Today · Pizzo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --flour:#FAFAF6; --white:#FFFFFF; --basil:#2F7D4F; --basil-dark:#256640;
+    --mint:#E7F3EC; --lake:#2E6DB4; --sky:#E8F1FA; --saffron:#F2B33D; --saffron-ink:#8A5E0B; --saffron-soft:#FFF4DC;
+    --tomato:#D9473A; --tomato-soft:#FBE9E7; --ink:#1F2A24; --stone:#5F6B64; --line:#E3E8E5;
+    --head:'Bricolage Grotesque',system-ui,sans-serif;
+    --body:'Atkinson Hyperlegible',system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--flour);color:var(--ink);font:400 16px/1.5 var(--body)}
+  a{color:var(--lake);text-decoration:none}
+  button{font:inherit;cursor:pointer}
+  :focus-visible{outline:3px solid var(--lake);outline-offset:2px;border-radius:8px}
+  .app{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh}
+
+  /* ---------- sidebar ---------- */
+  .side{background:var(--white);border-right:1px solid var(--line);padding:22px 16px;display:flex;flex-direction:column;gap:6px;position:sticky;top:0;height:100vh}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 10px 18px}
+  .brand img{width:40px;height:40px}
+  .brand b{font:800 21px/1 var(--head);letter-spacing:-.02em}
+  .group{font:700 12px var(--body);color:var(--stone);padding:14px 12px 4px;letter-spacing:.04em}
+  .nav a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;color:var(--ink);font-weight:700;min-height:44px}
+  .nav a svg{width:20px;height:20px;flex:none;stroke:var(--stone)}
+  .nav a:hover{background:var(--flour)}
+  .nav a[aria-current="page"]{background:var(--mint);color:var(--basil)}
+  .nav a[aria-current="page"] svg{stroke:var(--basil)}
+  .badge{margin-left:auto;background:var(--tomato);color:#fff;font-size:12px;border-radius:99px;padding:1px 8px}
+  .me{margin-top:auto;display:flex;align-items:center;gap:10px;padding:12px;border-radius:14px;background:var(--flour)}
+  .avatar{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font:800 14px var(--head);color:#fff;background:var(--lake);flex:none}
+  .me small{display:block;color:var(--stone);font-size:13px;line-height:1.2}
+
+  /* ---------- main ---------- */
+  main{padding:26px clamp(18px,3vw,40px) 60px;min-width:0}
+  .top{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin-bottom:24px;flex-wrap:wrap}
+  .top .date{color:var(--lake);font-weight:700;margin:0}
+  .top h1{font:800 clamp(28px,3vw,38px)/1.1 var(--head);letter-spacing:-.025em;margin:2px 0 0}
+  .ask{display:flex;align-items:center;gap:10px;background:var(--white);border:2px solid var(--line);border-radius:14px;padding:6px 6px 6px 14px;min-width:min(380px,100%)}
+  .ask input{border:0;font:inherit;flex:1;outline:none;background:none;min-width:0}
+  .ask button{border:0;background:var(--lake);color:#fff;font-weight:700;border-radius:10px;padding:9px 14px}
+  .ask:focus-within{border-color:var(--lake)}
+
+  .grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:20px}
+  .panel{background:var(--white);border:1px solid var(--line);border-radius:18px;padding:22px}
+  .panel h2{font:800 19px/1.2 var(--head);letter-spacing:-.01em;margin:0}
+  .panel .sub{color:var(--stone);font-size:14px;margin:4px 0 0}
+  .head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:16px}
+  .link{font-weight:700;font-size:14px;white-space:nowrap}
+
+  /* Morning Brief: a kitchen order ticket */
+  .brief{grid-column:span 8;background:var(--white);border-radius:8px 8px 20px 20px;padding:24px 26px 14px;position:relative;
+    box-shadow:0 1px 0 var(--line),0 20px 40px -30px rgba(31,42,36,.4);border:1px solid var(--line);border-top:0}
+  .brief::before{content:"";position:absolute;left:-1px;right:-1px;top:-9px;height:18px;
+    background:radial-gradient(circle at 9px 0,transparent 8px,var(--white) 8.5px) 0 0/18px 18px repeat-x}
+  .brief-head{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+  .brief-head svg{width:68px;height:56px;flex:none}
+  .brief-head h2{font:800 22px/1.1 var(--head)}
+  .brief-head p{margin:2px 0 0;color:var(--stone);font-size:14px}
+  .items{list-style:none;margin:8px 0 0;padding:0}
+  .items li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;align-items:center;padding:13px 0;border-top:1px dashed var(--line)}
+  .dot{width:28px;height:28px;border-radius:9px;display:grid;place-items:center}
+  .dot svg{width:16px;height:16px}
+  .d-basil{background:var(--mint)} .d-lake{background:var(--sky)} .d-saffron{background:var(--saffron-soft)} .d-tomato{background:var(--tomato-soft)}
+  .items b{font-weight:700}
+  .act{border:2px solid var(--line);background:var(--white);color:var(--ink);border-radius:10px;padding:7px 12px;font-weight:700;font-size:14px;white-space:nowrap;min-height:40px}
+  .act:hover{border-color:var(--basil);color:var(--basil)}
+  .act.primary{background:var(--basil);border-color:var(--basil);color:#fff}
+  .act.primary:hover{background:var(--basil-dark);color:#fff}
+
+  /* goals */
+  .goals{grid-column:span 4}
+  .goal{padding:12px 0;border-top:1px solid var(--line)}
+  .goal:first-of-type{border-top:0;padding-top:2px}
+  .goal .line1{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .goal .val{font:800 22px/1 var(--head)}
+  .goal .tgt{color:var(--stone);font-size:14px}
+  .status{font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border-radius:99px;padding:2px 9px}
+  .hit{background:var(--mint);color:var(--basil)} .miss{background:var(--tomato-soft);color:var(--tomato)}
+  .bar{height:8px;background:var(--flour);border-radius:99px;margin-top:8px;position:relative;overflow:visible}
+  .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px}
+  .bar .mark{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink);opacity:.55}
+
+  /* sales chart */
+  .sales{grid-column:span 8}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--stone);margin:-6px 0 6px}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .sw{width:12px;height:12px;border-radius:3px;display:inline-block}
+  .chart{width:100%;height:auto;display:block}
+  .chart text{font:400 12px var(--body);fill:var(--stone)}
+  .chart .tag{font:700 12px var(--body);fill:var(--lake)}
+  .takeaway{margin:10px 0 0;padding:12px 14px;background:var(--sky);border-radius:12px;font-size:15px}
+
+  /* dough plan */
+  .dough{grid-column:span 4;display:flex;flex-direction:column}
+  .balls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:18px}
+  .ball{background:var(--mint);border-radius:14px;padding:14px}
+  .ball .num{font:800 38px/1 var(--head);color:var(--basil)}
+  .ball small{display:block;color:var(--stone);margin-top:4px}
+  .flour{font-size:15px}
+  .flourbar{height:14px;border-radius:99px;background:var(--flour);border:1px solid var(--line);margin:8px 0 6px;position:relative;overflow:hidden}
+  .flourbar i{position:absolute;inset:0 auto 0 0;background:var(--basil)}
+  .flourbar em{position:absolute;inset:0 0 0 auto;background:repeating-linear-gradient(135deg,var(--tomato-soft) 0 6px,#f6d3ce 6px 12px)}
+  .dough .act{margin-top:auto;align-self:flex-start}
+
+  /* small tiles */
+  .third{grid-column:span 4}
+  .big{font:800 34px/1 var(--head)}
+  .cheese .compare{display:grid;gap:10px;margin:14px 0}
+  .cmp{display:grid;grid-template-columns:70px 1fr 56px;gap:10px;align-items:center;font-size:14px}
+  .cmp .track{height:12px;background:var(--flour);border-radius:99px;overflow:hidden}
+  .cmp .track i{display:block;height:100%;border-radius:99px}
+  .people{list-style:none;margin:0;padding:0}
+  .people li{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+  .people li:first-child{border-top:0}
+  .people .avatar{width:34px;height:34px;font-size:13px}
+  .people small{color:var(--stone);display:block;line-height:1.2}
+  .people .time{margin-left:auto;color:var(--stone);font-size:14px;white-space:nowrap}
+  .deal{background:var(--saffron-soft);border-color:#F6DFA8}
+  .deal .big{color:var(--saffron-ink)}
+  .pill{display:inline-block;background:var(--white);border-radius:99px;padding:2px 10px;font-size:13px;font-weight:700;color:var(--saffron-ink)}
+
+  /* mobile tab bar */
+  .tabs{display:none}
+  @media (max-width:1100px){
+    .brief,.goals,.sales,.dough{grid-column:span 12}
+    .third{grid-column:span 6}
+  }
+  @media (max-width:760px){
+    .app{grid-template-columns:1fr}
+    .side{display:none}
+    main{padding-bottom:96px}
+    .third{grid-column:span 12}
+    .items li{grid-template-columns:28px minmax(0,1fr)}
+    .items .act{grid-column:2;justify-self:start}
+    .tabs{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;background:var(--white);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:5}
+    .tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:700;color:var(--stone);padding:6px 0;min-height:52px}
+    .tabs a svg{width:22px;height:22px;stroke:currentColor}
+    .tabs a[aria-current="page"]{color:var(--basil)}
+  }
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-today" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 10h18"/></symbol>
+    <symbol id="i-dough" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M8 12c1.5-1.5 3-1.5 4 0s2.5 1.5 4 0"/></symbol>
+    <symbol id="i-orders" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linejoin="round"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></symbol>
+    <symbol id="i-slice" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6c5-3 11-3 16 0L12 21z"/><circle cx="11" cy="10" r="1"/><circle cx="14" cy="13" r="1"/></symbol>
+    <symbol id="i-bill" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="i-staff" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7M18 14.8c1.8.8 3 2.6 3.5 5.2"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 10h18M8 14h3M8 17h6"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linejoin="round"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+  <nav class="side" aria-label="Main">
+    <div class="brand"><img src="../static/brand/pizzo-logo.svg" alt=""><b>Pizzo</b></div>
+    <div class="nav">
+      <a href="#" aria-current="page"><svg><use href="#i-today"/></svg>Today</a>
+      <a href="#"><svg><use href="#i-dough"/></svg>Dough plan</a>
+      <a href="#"><svg><use href="#i-orders"/></svg>Orders</a>
+      <a href="#"><svg><use href="#i-box"/></svg>Inventory</a>
+      <a href="#"><svg><use href="#i-slice"/></svg>Recipes &amp; costs</a>
+      <a href="#"><svg><use href="#i-bill"/></svg>Bills</a>
+    </div>
+    <div class="group">Team</div>
+    <div class="nav">
+      <a href="#"><svg><use href="#i-staff"/></svg>Staff</a>
+      <a href="#"><svg><use href="#i-cal"/></svg>Schedule</a>
+      <a href="#"><svg><use href="#i-inbox"/></svg>Requests<span class="badge" aria-label="2 waiting">2</span></a>
+    </div>
+    <div class="group">Customers</div>
+    <div class="nav">
+      <a href="#"><svg><use href="#i-tag"/></svg>Deals</a>
+      <a href="#"><svg><use href="#i-chat"/></svg>Complaints</a>
+    </div>
+    <div class="me"><span class="avatar">MR</span><div><b>Maria Russo</b><small>Manager</small></div></div>
+  </nav>
+
+  <main>
+    <div class="top">
+      <div>
+        <p class="date">Thursday, December 24</p>
+        <h1>Good morning, Maria</h1>
+      </div>
+      <form class="ask" role="search" onsubmit="return false">
+        <input aria-label="Ask Sous" placeholder="Ask Sous: How much cheese for Sunday?">
+        <button>Ask</button>
+      </form>
+    </div>
+
+    <div class="grid">
+      <!-- MORNING BRIEF -->
+      <section class="brief" aria-labelledby="brief-h">
+        <div class="brief-head">
+          <svg viewBox="0 0 150 120" aria-hidden="true">
+            <defs>
+              <radialGradient id="t-head" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#6FA3DE"/><stop offset=".45" stop-color="#2E6DB4"/><stop offset="1" stop-color="#1D4C85"/></radialGradient>
+              <linearGradient id="t-screen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#E8F1FA"/><stop offset="1" stop-color="#C9DCF1"/></linearGradient>
+              <radialGradient id="t-hat" cx="40%" cy="30%" r="75%"><stop offset="0" stop-color="#fff"/><stop offset=".7" stop-color="#F3F5F2"/><stop offset="1" stop-color="#D6DDD8"/></radialGradient>
+              <radialGradient id="t-bolt" cx="35%" cy="30%" r="70%"><stop offset="0" stop-color="#FFE29A"/><stop offset=".6" stop-color="#F2B33D"/><stop offset="1" stop-color="#B87F14"/></radialGradient>
+            </defs>
+            <circle cx="57" cy="21" r="16" fill="url(#t-hat)"/><circle cx="93" cy="21" r="16" fill="url(#t-hat)"/><circle cx="75" cy="14" r="18" fill="url(#t-hat)"/><rect x="50" y="24" width="50" height="16" rx="5" fill="url(#t-hat)"/>
+            <circle cx="33" cy="68" r="6.5" fill="url(#t-bolt)"/><circle cx="117" cy="68" r="6.5" fill="url(#t-bolt)"/>
+            <rect x="35" y="36" width="80" height="64" rx="26" fill="url(#t-head)"/>
+            <rect x="44" y="46" width="62" height="45" rx="17" fill="url(#t-screen)"/>
+            <ellipse cx="62" cy="65" rx="6.5" ry="7.5" fill="#1F2A24"/><ellipse cx="88" cy="65" rx="6.5" ry="7.5" fill="#1F2A24"/>
+            <circle cx="64.5" cy="62" r="2.4" fill="#fff"/><circle cx="90.5" cy="62" r="2.4" fill="#fff"/>
+            <path d="M66 78 Q75 87 84 78" fill="none" stroke="#1F2A24" stroke-width="3.5" stroke-linecap="round"/>
+            <path d="M50 52 q8 -4 18 -3 l-14 22 q-6 -8 -4 -19z" fill="#fff" opacity=".5"/>
+          </svg>
+          <div>
+            <h2 id="brief-h">Morning Brief</h2>
+            <p>Sous checked everything at 9:00 AM · 5 things need you</p>
+          </div>
+        </div>
+        <ul class="items">
+          <li><span class="dot d-tomato"><svg viewBox="0 0 24 24" fill="none" stroke="#D9473A" stroke-width="2.5" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></svg></span>
+            <span><b>Mozzarella is short for Saturday.</b> 22 lb on hand, 31 lb needed.</span>
+            <button class="act primary">Add to order</button></li>
+          <li><span class="dot d-tomato"><svg viewBox="0 0 24 24" fill="none" stroke="#D9473A" stroke-width="2.5" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></svg></span>
+            <span><b>Jake called in sick tonight.</b> Ana and Leo are free and won't go into overtime.</span>
+            <button class="act">Ask for cover</button></li>
+          <li><span class="dot d-basil"><svg viewBox="0 0 24 24" fill="none" stroke="#2F7D4F" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="6"/></svg></span>
+            <span><b>Make 84 large + 40 medium dough balls tonight</b> for Saturday.</span>
+            <button class="act">See dough plan</button></li>
+          <li><span class="dot d-lake"><svg viewBox="0 0 24 24" fill="none" stroke="#2E6DB4" stroke-width="2.5" stroke-linecap="round"><path d="M4 17l5-5 4 3 7-8"/></svg></span>
+            <span><b>3 "cold pizza" complaints this week,</b> all delivery orders after 8 PM.</span>
+            <button class="act">View complaints</button></li>
+          <li><span class="dot d-saffron"><svg viewBox="0 0 24 24" fill="none" stroke="#8A5E0B" stroke-width="2.5" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg></span>
+            <span><b>12 dough balls from Monday expire today.</b> Use them for lunch slices.</span>
+            <button class="act">Mark as used</button></li>
+        </ul>
+      </section>
+
+      <!-- GOALS -->
+      <section class="panel goals" aria-labelledby="goals-h">
+        <div class="head"><div><h2 id="goals-h">Yesterday vs. goals</h2><p class="sub">Wednesday, Dec 23</p></div><a class="link" href="#">Edit goals</a></div>
+        <div class="goal">
+          <div class="line1"><span>Sales</span><span class="status hit">✓ Hit</span></div>
+          <div class="line1"><span class="val">$2,140</span><span class="tgt">goal $2,000</span></div>
+          <div class="bar"><i style="width:100%;background:var(--basil)"></i><span class="mark" style="left:93%"></span></div>
+        </div>
+        <div class="goal">
+          <div class="line1"><span>Food cost</span><span class="status miss">✗ 1 pt over</span></div>
+          <div class="line1"><span class="val">27%</span><span class="tgt">goal 26% or less</span></div>
+          <div class="bar"><i style="width:77%;background:var(--tomato)"></i><span class="mark" style="left:74%"></span></div>
+        </div>
+        <div class="goal">
+          <div class="line1"><span>Labor cost</span><span class="status hit">✓ Hit</span></div>
+          <div class="line1"><span class="val">24%</span><span class="tgt">goal 28% or less</span></div>
+          <div class="bar"><i style="width:69%;background:var(--basil)"></i><span class="mark" style="left:80%"></span></div>
+        </div>
+        <div class="goal">
+          <div class="line1"><span>Waste</span><span class="status hit">✓ Hit</span></div>
+          <div class="line1"><span class="val">$38</span><span class="tgt">goal $50 or less</span></div>
+          <div class="bar"><i style="width:63%;background:var(--basil)"></i><span class="mark" style="left:83%"></span></div>
+        </div>
+      </section>
+
+      <!-- SALES VS FORECAST -->
+      <section class="panel sales" aria-labelledby="sales-h">
+        <div class="head"><div><h2 id="sales-h">Pies sold and what's coming</h2><p class="sub">Last 7 days, plus Sous's forecast for the next 4</p></div><a class="link" href="#">Full report</a></div>
+        <div class="legend"><span><i class="sw" style="background:var(--basil)"></i>Sold</span><span><i class="sw" style="background:repeating-linear-gradient(135deg,#2E6DB4 0 3px,#8FB4E0 3px 6px)"></i>Forecast</span></div>
+        <svg class="chart" id="chart" viewBox="0 0 720 240" role="img" aria-label="Pies sold per day for the last week and forecast for the next four days"></svg>
+        <p class="takeaway"><b>Sunday looks like your biggest day:</b> about 238 pies, +40% because of the Bills home game.</p>
+      </section>
+
+      <!-- DOUGH PLAN -->
+      <section class="panel dough" aria-labelledby="dough-h">
+        <div class="head"><div><h2 id="dough-h">Tonight's dough</h2><p class="sub">Cold-ferments for Saturday</p></div></div>
+        <div class="balls">
+          <div class="ball"><span class="num">84</span><small>large balls (22 oz)</small></div>
+          <div class="ball"><span class="num">40</span><small>medium balls (13 oz)</small></div>
+        </div>
+        <div class="flour">
+          <b>Flour: need 89 lb, have 61 lb</b>
+          <div class="flourbar" role="img" aria-label="61 of 89 pounds of flour on hand"><i style="width:69%"></i><em style="width:31%"></em></div>
+          <span style="color:var(--tomato);font-weight:700">28 lb short</span>
+        </div>
+        <button class="act primary" style="margin-top:18px">Add 1 × 50 lb bag to order</button>
+      </section>
+
+      <!-- CHEESE CHECK -->
+      <section class="panel third cheese" aria-labelledby="cheese-h">
+        <div class="head"><div><h2 id="cheese-h">Cheese check</h2><p class="sub">This week, mozzarella</p></div></div>
+        <span class="big" style="color:var(--tomato)">+18 lb</span> <span style="color:var(--stone)">over recipe · about $47</span>
+        <div class="compare">
+          <div class="cmp"><span>Recipes</span><span class="track"><i style="width:94%;background:var(--lake)"></i></span><span>300 lb</span></div>
+          <div class="cmp"><span>Used</span><span class="track"><i style="width:100%;background:var(--tomato)"></i></span><span>318 lb</span></div>
+        </div>
+        <p class="sub" style="margin:0">Most of it on Friday night. Check portion scales on the line.</p>
+      </section>
+
+      <!-- WHO'S WORKING -->
+      <section class="panel third" aria-labelledby="crew-h">
+        <div class="head"><div><h2 id="crew-h">Working now</h2><p class="sub">4 on shift</p></div><a class="link" href="#">Schedule</a></div>
+        <ul class="people">
+          <li><span class="avatar" style="background:var(--basil)">AN</span><div><b>Ana</b><small>Pizza maker</small></div><span class="time">10 AM – 4 PM</span></li>
+          <li><span class="avatar" style="background:var(--lake)">LE</span><div><b>Leo</b><small>Oven</small></div><span class="time">10 AM – 6 PM</span></li>
+          <li><span class="avatar" style="background:#8A5E0B">SA</span><div><b>Sam</b><small>Cashier</small></div><span class="time">11 AM – 5 PM</span></li>
+          <li><span class="avatar" style="background:var(--stone)">DE</span><div><b>Dev</b><small>Delivery</small></div><span class="time">11 AM – 7 PM</span></li>
+        </ul>
+      </section>
+
+      <!-- DEAL LIVE -->
+      <section class="panel third deal" aria-labelledby="deal-h">
+        <div class="head"><div><h2 id="deal-h">Deal live</h2><p class="sub" style="color:var(--saffron-ink)">Ends Sunday</p></div><span class="pill">On your website</span></div>
+        <span class="big">2 large pepperoni for $30</span>
+        <p style="margin:12px 0 4px">Sold <b>46</b> this week · food cost <b>27.1%</b></p>
+        <p class="sub" style="margin:0">Full price pepperoni runs 20.3%. Still profitable at this volume.</p>
+      </section>
+    </div>
+  </main>
+
+  <nav class="tabs" aria-label="Main">
+    <a href="#" aria-current="page"><svg><use href="#i-today"/></svg>Today</a>
+    <a href="#"><svg><use href="#i-dough"/></svg>Dough</a>
+    <a href="#"><svg><use href="#i-orders"/></svg>Orders</a>
+    <a href="#"><svg><use href="#i-staff"/></svg>Staff</a>
+    <a href="#"><svg><use href="#i-more"/></svg>More</a>
+  </nav>
+</div>
+
+<script>
+  // Sales chart: replace these arrays with real data from the API.
+  const days = ['Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun','Mon'];
+  const sold = [182,204,171,96,104,112,null,null,null,null,null];
+  const fcst = [null,null,null,null,null,null,118,186,209,238,101];
+  const tags = {9:'Bills game', 6:'Today'};
+  const svg = document.getElementById('chart'), NS = 'http://www.w3.org/2000/svg';
+  const W=720,H=240,L=36,B=200,T=20,max=250,bw=40,step=(W-L-10)/days.length;
+  const el=(n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);svg.appendChild(e);return e};
+  const defs=el('defs',{});const pat=document.createElementNS(NS,'pattern');
+  Object.entries({id:'hatch',width:6,height:6,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'}).forEach(([k,v])=>pat.setAttribute(k,v));
+  pat.innerHTML='<rect width="6" height="6" fill="#8FB4E0"/><rect width="3" height="6" fill="#2E6DB4"/>';defs.appendChild(pat);
+  [0,100,200].forEach(v=>{const y=B-(v/max)*(B-T);el('line',{x1:L,x2:W,y1:y,y2:y,stroke:'#E3E8E5'});const t=el('text',{x:L-8,y:y+4,'text-anchor':'end'});t.textContent=v;});
+  days.forEach((d,i)=>{
+    const x=L+i*step+(step-bw)/2, v=sold[i]??fcst[i], h=(v/max)*(B-T);
+    el('rect',{x,y:B-h,width:bw,height:h,rx:6,fill:sold[i]!=null?'#2F7D4F':'url(#hatch)'});
+    const n=el('text',{x:x+bw/2,y:B-h-6,'text-anchor':'middle'});n.textContent=v;
+    const t=el('text',{x:x+bw/2,y:B+18,'text-anchor':'middle'});t.textContent=d;
+    if(tags[i]){const g=el('text',{x:x+bw/2,y:B+34,'text-anchor':'middle',class:'tag'});g.textContent=tags[i];}
+  });
+</script>
+</body>
+</html>
