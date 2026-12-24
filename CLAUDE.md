@@ -29,6 +29,8 @@ python -m fme.scheduler                              # nightly retrain and 9 AM 
 MCP_SHOP_SLUG=pizzo python server.py                 # lets get_morning_brief read that shop from pizzo.db
 alembic revision --autogenerate --rev-id 0009 -m "what changed"   # after editing fme/models.py; review the result
 
+python demo/record.py                                # rebuild the demo video; setup is at the top of the file
+
 pytest                                               # all tests
 pytest tests/test_costing.py::test_cost_table        # one test
 ```
@@ -113,6 +115,12 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 - **CSV upload (`sales_import.py`):** all or nothing. `preview()` holds every rule and `save()` runs it again. A changed item match shows a new preview before saving. The file's text is deleted from `sales_uploads` on save; the matching is kept for the next file.
 - **A pie missing from a day with other sales** is saved as 0, but never over a saved number. A day with no sales is left out, not saved as 0.
 - **Closed holidays:** `closed_holidays_through` is how far the shop's answer reaches. The question returns 30 days before that. Reopened days stay open.
+
+### Demo video (`demo/`)
+
+- **`script.md`** holds the narration, which is also the captions. Step names must match `SCENES` in `record.py`.
+- **`record.py`** films four scenes at once, each on its own copy of the demo shop. `look()` stops the recording if the page doesn't show the numbers the narration says, so a seed or forecast change can mean editing the script.
+- **Captions are pictures** because Homebrew's ffmpeg can't draw text.
 
 ### v2 web app: `fme/web/`
 

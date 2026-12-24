@@ -1,0 +1,4 @@
+# Only for demo/record.py. The app doesn't need these.
+playwright==1.66.1
+piper-tts==1.9.2
+certifi

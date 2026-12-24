@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><title>Pizzo (sample website)</title>
+  <style>
+    body{margin:0;font:18px/1.5 Georgia,serif;color:#1F2A24;background:#fff}
+    header{background:#2F7D4F;color:#fff;padding:22px 64px;display:flex;align-items:center;gap:18px}
+    header img{width:64px} header b{font-size:32px} header span{margin-left:auto;opacity:.85;font-size:15px}
+    main{max-width:760px;margin:36px auto;padding:0 24px} h1{font-size:34px;margin:0 0 4px} p{margin:0 0 22px}
+  </style>
+</head>
+<body>
+  <header><img src="{{APP}}/static/brand/pizzo-logo.svg" alt=""><b>Pizzo</b><span>Sample website, separate from the app</span></header>
+  <main>
+    <h1>This week's deals</h1><p>Fresh from the oven, all weekend.</p>
+    <script src="{{APP}}/static/js/deals-embed.js" data-shop="pizzo" async></script>
+  </main>
+</body>
+</html>

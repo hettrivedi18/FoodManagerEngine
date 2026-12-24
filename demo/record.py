@@ -1,0 +1,598 @@
+"""Record the demo video, with narration and captions, from demo/script.md.
+
+    pip install -r demo/requirements.txt && playwright install chromium     (once; also needs ffmpeg)
+    python demo/record.py                 # rebuilds demo/pizzo-demo.mp4
+    python demo/record.py --only sick     # one scene, to demo/build/ (morning, deal, sick or forecast)
+
+It uses its own demo databases and web servers, so pizzo.db is never touched. Each step stays on screen
+as long as its narration plus a short pause. The four scenes are recorded at the same time.
+"""
+import argparse
+import base64
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+import wave
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import timedelta
+from functools import partial
+from html import escape
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+from sqlalchemy import delete, select
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))
+
+from fme.db import make_engine, shop_session  # noqa: E402
+from fme.models import Base, DailySale, MenuItem, User  # noqa: E402
+from fme.security import set_password  # noqa: E402
+from fme.seed import DEMO_NOW, seed  # noqa: E402
+
+BUILD, VOICES, VIDEO = HERE / "build", HERE / "voices", HERE / "pizzo-demo.mp4"
+VOICE = "en_US-ljspeech-medium"     # trained on public domain recordings
+MAX_SECONDS = 120
+LEAD, PAUSE = 0.25, 0.6             # quiet before and after each line, in seconds
+PASSWORD = "sample-shop-password"   # only for the temporary databases
+SOUNDS = [(r"\bSous\b", "Soo"), (r"\$(\d+)", r"\1 dollars"), (r"%", " percent")]  # how the voice should say it
+
+WIDTH, HEIGHT, STRIP, FPS = 1920, 1080, 120, 30     # the caption strip is below the app, never over it
+WIDE = {"window": (1280, 640), "scale": 1.5, "at": (0, 0), "size": (1920, 960)}
+PHONE = {"window": (375, 667), "scale": 2, "at": (712, 40), "size": (496, 882)}
+
+
+@dataclass
+class Step:
+    name: str
+    begins: float
+    ends: float = 0
+    shape: dict = None              # None: a card with no screen recording
+    frames: list = field(default_factory=list)  # [(time, file)]
+    label: str = ""
+
+
+def run(*command):
+    done = subprocess.run([str(part) for part in command], capture_output=True, text=True)
+    if done.returncode:
+        raise SystemExit(f"{command[0]} failed:\n{done.stderr[-2000:]}")
+    return done.stdout
+
+
+# ---------- Script and voice ----------
+
+def read_script():
+    lines = dict(re.findall(r"^- \*\*(\w+):\*\* (.+)$", (HERE / "script.md").read_text(), re.M))
+    wanted = ["opening", *(name for scene in SCENES.values() for name in scene.steps), "closing"]
+    if list(lines) != wanted:
+        raise SystemExit(f"script.md must have these steps in this order: {', '.join(wanted)}")
+    return lines
+
+
+def spoken(text):
+    for pattern, sound in SOUNDS:
+        text = re.sub(pattern, sound, text)
+    return text
+
+
+def load_piper():
+    """The Piper voice, downloaded on first use, or None if it can't be used."""
+    try:
+        from piper_tts import PiperVoice
+    except ImportError:
+        try:
+            from piper import PiperVoice
+        except ImportError:
+            print("Piper isn't installed, so macOS `say` reads the script.")
+            return None
+    model = VOICES / f"{VOICE}.onnx"
+    if not (model.exists() and model.with_suffix(".onnx.json").exists()):
+        import certifi  # some Python installs can't find the system's certificates
+        print(f"Downloading the voice {VOICE} (about 60 MB)...")
+        VOICES.mkdir(exist_ok=True)
+        done = subprocess.run([sys.executable, "-m", "piper.download_voices", VOICE, "--download-dir", str(VOICES)],
+                              env={**os.environ, "SSL_CERT_FILE": certifi.where()}, capture_output=True, text=True)
+        if done.returncode:
+            model.unlink(missing_ok=True)  # never leave half a file behind
+            print(f"The voice couldn't be downloaded, so macOS `say` reads the script.\n{done.stderr[-300:]}")
+            return None
+    return PiperVoice.load(str(model))
+
+
+def record_voice(lines):
+    """One WAV per line. Returns {step: seconds}."""
+    voice, seconds = load_piper(), {}
+    if voice is None and not shutil.which("say"):
+        raise SystemExit("Install piper-tts (see demo/requirements.txt), or run this on a Mac.")
+    for name, text in lines.items():
+        path = BUILD / f"{name}.wav"
+        if voice:
+            with wave.open(str(path), "wb") as out:
+                voice.synthesize_wav(spoken(text), out)
+        else:
+            run("say", "-o", path, "--file-format=WAVE", "--data-format=LEI16@22050", spoken(text))
+        with wave.open(str(path)) as clip:
+            seconds[name] = clip.getnframes() / clip.getframerate()
+    return seconds
+
+
+# ---------- The app ----------
+
+def make_shop(path):
+    """The demo shop, with passwords, and the sales file for the upload scene."""
+    engine = make_engine(f"sqlite:///{path}")
+    Base.metadata.create_all(engine)
+    shop = seed(engine, demo=True)
+    with shop_session(engine, shop) as session:
+        for user in session.scalars(select(User)):
+            set_password(session, user, PASSWORD)
+        sales = session.execute(select(DailySale.sold_on, MenuItem.name, DailySale.quantity).join(
+            MenuItem, MenuItem.id == DailySale.menu_item_id).where(
+            DailySale.sold_on > DEMO_NOW.date() - timedelta(days=121)).order_by(DailySale.sold_on, MenuItem.id)).all()
+        session.commit()
+    rows = [f"{day},{name.split()[1]},{name.split()[0]},{quantity}" for day, name, quantity in sales]
+    (BUILD / "pizzo-sales.csv").write_text("\n".join(["date,item,size,quantity", *rows]) + "\n")
+    engine.dispose()
+    return shop
+
+
+def forget_old_sales(path, shop):
+    """Take out the file's first 30 days, so uploading it adds something. It puts back the same numbers."""
+    engine = make_engine(f"sqlite:///{path}")
+    with shop_session(engine, shop) as session:
+        first = DEMO_NOW.date() - timedelta(days=120)
+        session.execute(delete(DailySale).where(DailySale.sold_on.between(first, first + timedelta(days=29))))
+        session.commit()
+    engine.dispose()
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+@contextmanager
+def web_app(database, log):
+    port = free_port()
+    url = f"http://127.0.0.1:{port}"
+    env = {**os.environ, "PIZZO_DB_URL": f"sqlite:///{database}", "SECRET_KEY": secrets.token_hex(32),
+           "COOKIE_SECURE": "false", "BASE_URL": url, "MAIL_BACKEND": "outbox"}
+    with open(log, "w") as out:
+        server = subprocess.Popen([sys.executable, "-m", "flask", "--app", "fme.web", "run", "-p", str(port)],
+                                  cwd=ROOT, env=env, stdout=out, stderr=out)
+        try:
+            for _ in range(150):
+                try:
+                    urllib.request.urlopen(f"{url}/login", timeout=1)
+                    break
+                except OSError:
+                    time.sleep(0.2)
+            else:
+                raise RuntimeError(f"The web app didn't start. See {log}")
+            yield url
+        finally:
+            server.terminate()
+            server.wait()
+
+
+@contextmanager
+def sample_site(app_url, folder):
+    """A small website on its own address that uses the real embed script."""
+    folder.mkdir()
+    (folder / "index.html").write_text((HERE / "site" / "index.html").read_text().replace("{{APP}}", app_url))
+
+    class Quiet(SimpleHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=folder))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/"
+    finally:
+        server.shutdown()
+
+
+# ---------- Recording ----------
+
+CURSOR = """addEventListener('DOMContentLoaded', () => {
+  const dot = document.createElement('div'), [x, y] = (sessionStorage.dot || '-50,-50').split(',');
+  dot.style.cssText = `position:fixed;z-index:99999;pointer-events:none;width:22px;height:22px;margin:-11px 0 0 -11px;
+    border-radius:50%;background:rgba(242,179,61,.55);border:2px solid #1F2A24;transition:transform .15s;left:${x}px;top:${y}px`;
+  document.body.append(dot);
+  addEventListener('mousemove', e => { dot.style.left = e.clientX + 'px'; dot.style.top = e.clientY + 'px';
+    sessionStorage.dot = e.clientX + ',' + e.clientY; }, true);
+  addEventListener('mousedown', () => dot.style.transform = 'scale(.6)', true);
+  addEventListener('mouseup', () => dot.style.transform = '', true);
+});"""
+
+
+class Screen:
+    """One person's browser window. Every picture it draws goes to the stage while it's shown."""
+
+    def __init__(self, stage, shape, label=""):
+        self.stage, self.shape, self.label, self.last = stage, shape, label, None
+        width, height = shape["window"]
+        self.browser = stage.play.chromium.launch(args=[
+            f"--force-device-scale-factor={shape['scale']}", f"--window-size={width},{height}"])
+        context = self.browser.new_context(no_viewport=True, locale="en-US")
+        context.add_init_script(CURSOR)
+        self.page = context.new_page()
+        size = self.page.evaluate("[innerWidth, innerHeight]")
+        if size != [width, height]:
+            raise RuntimeError(f"The window is {size}, not {[width, height]}.")
+        self.wire = context.new_cdp_session(self.page)
+        self.wire.on("Page.screencastFrame", self.draw)
+        self.wire.send("Page.startScreencast", {"format": "jpeg", "quality": 92})
+
+    def draw(self, event):
+        self.wire.send("Page.screencastFrameAck", {"sessionId": event["sessionId"]})
+        self.last = self.stage.save(base64.b64decode(event["data"]))
+        if self.stage.shown is self:
+            self.stage.frames.append((event["metadata"]["timestamp"], self.last))
+
+    def go(self, path):
+        self.page.goto(path if path.startswith("http") else self.stage.url + path)
+        self.page.evaluate("document.fonts.ready")
+
+    def sign_in(self, name):
+        self.go("/login")
+        self.page.fill("#email", f"{name}@pizzo.example")
+        self.page.fill("#password", PASSWORD)
+        self.page.click(".submit")
+        self.page.wait_for_url(lambda url: "/login" not in url)
+
+    def rest(self, seconds):
+        self.page.wait_for_timeout(seconds * 1000)
+
+    def look(self, target, *texts, block="center"):
+        """Scroll to something, and stop the recording if it doesn't say what the narration says."""
+        target = self.page.locator(target).first if isinstance(target, str) else target
+        for text in texts:
+            expect(target).to_contain_text(text)
+        target.evaluate("(node, block) => node.scrollIntoView({behavior: 'smooth', block})", block)
+        self.rest(0.8)
+        return target
+
+    def click(self, target):
+        target = self.look(target, block="nearest")  # only scrolls if it's off screen
+        box = target.bounding_box()
+        self.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=18)
+        self.rest(0.25)
+        self.page.mouse.down()
+        self.rest(0.12)
+        self.page.mouse.up()
+
+    def type(self, target, text, delay=55):
+        self.click(target)
+        self.page.keyboard.press("ControlOrMeta+A")
+        self.page.keyboard.type(text, delay=delay)
+
+    def button(self, name):
+        return self.page.get_by_role("button", name=name).first
+
+
+class Stage:
+    """Records one scene as steps."""
+
+    def __init__(self, play, url, folder, seconds):
+        self.play, self.url, self.folder, self.seconds = play, url, folder, seconds
+        self.shown, self.frames, self.steps, self.count, self.site = None, [], [], 0, None
+
+    def save(self, picture):
+        self.count += 1
+        path = self.folder / f"{self.count:05}.jpg"
+        path.write_bytes(picture)
+        return path
+
+    def show(self, screen):
+        self.shown = screen
+        if screen.last is None:
+            screen.rest(0.3)
+        self.frames.append((time.time(), screen.last))
+
+    @contextmanager
+    def step(self, name, screen):
+        """Everything done inside is filmed. It lasts at least as long as the narration."""
+        self.frames = []
+        self.show(screen)
+        step = Step(name, self.frames[0][0], shape=screen.shape, label=screen.label)
+        yield
+        left = step.begins + LEAD + self.seconds[name] + PAUSE - time.time()
+        self.shown.rest(max(left, 0.3))
+        if self.shown.shape is not step.shape:
+            raise RuntimeError(f"{name} mixes phone and desktop screens.")
+        step.ends, step.frames = time.time(), self.frames
+        self.steps.append(step)
+
+
+def morning(stage):
+    maria = Screen(stage, WIDE)
+    page = maria.page
+    maria.go("/login")
+    with stage.step("login", maria):
+        maria.rest(1.2)
+        maria.type("#email", "maria@pizzo.example")
+        maria.type("#password", PASSWORD, delay=40)
+        maria.rest(0.5)
+        maria.click(".submit")
+        page.wait_for_url("**/today")
+    with stage.step("brief", maria):
+        maria.rest(1)
+        for text in ("Mozzarella is short for Sunday", "dough balls expire today", "Bills home game"):
+            maria.look(page.locator(".items li", has_text=text))
+            maria.rest(0.7)
+    with stage.step("cheese", maria):
+        maria.look(".cheese", "+18 lb", "about $47")
+    with stage.step("order", maria):
+        row = page.locator(".items li", has_text="Mozzarella is short")
+        maria.click(row.get_by_role("button"))
+        page.wait_for_url("**/orders/*")
+        maria.look("main", "Mozzarella")
+        maria.click(maria.button("Approve order"))
+        expect(maria.button("Mark as sent")).to_be_visible()
+    with stage.step("dough", maria):
+        maria.click(page.locator(".side").get_by_role("link", name="Dough plan"))
+        page.wait_for_url("**/dough")
+        maria.look(".panel.dough", "123", "40", "Sun, Nov 22")
+    with stage.step("game", maria):
+        maria.go("/forecast?day=2026-11-22")
+        maria.look(".why", "+44% large pies", "Bills home game")
+
+
+def deal(stage):
+    maria = Screen(stage, WIDE)
+    page, website = maria.page, Screen(stage, WIDE)
+    maria.sign_in("maria")
+    maria.go("/deals/new")
+    with stage.step("deal", maria):
+        maria.type("#title", "2 large pepperoni for $30", delay=35)
+        maria.type(page.get_by_label("Large pepperoni"), "2")
+        maria.type("#price", "30")
+        maria.click(maria.button("Save and check profit"))
+        page.wait_for_url(re.compile(r"/deals/\d+$"))
+    with stage.step("profit", maria):
+        maria.look(page.locator("section", has_text="Profit check").first, "27.1%", "20.3%")
+    with stage.step("live", maria):
+        maria.click(maria.button("Go live"))
+        maria.look(page.locator("li", has_text="2 large pepperoni for $30"), "Live")
+        maria.rest(0.6)
+        website.go(stage.site)
+        website.page.get_by_text("2 large pepperoni for $30").wait_for()
+        stage.show(website)
+
+
+def sick(stage):
+    dee, sam = Screen(stage, PHONE, "Dee's phone"), Screen(stage, PHONE, "Sam's phone")
+    maria = Screen(stage, WIDE)
+    dee.sign_in("dee")
+    dee.go("/my-requests")
+    sam.sign_in("sam")
+    maria.sign_in("maria")
+    with stage.step("sick", dee):
+        dee.click(dee.page.get_by_text("Call in sick", exact=True).first)
+        shift = dee.page.locator("#sick-shift")
+        dee.click(shift)
+        dee.page.keyboard.press("Escape")
+        shift.select_option(label=shift.locator("option", has_text="Sat, Nov 21").inner_text())
+        dee.rest(0.4)
+        dee.click(dee.button("Call in sick"))
+        expect(dee.page.get_by_text("Your manager can see you're sick")).to_be_visible()
+        dee.rest(0.8)
+    sam.go("/my-shifts")
+    with stage.step("pickup", sam):
+        sam.look("section[aria-labelledby=open-h]", "Sat, Nov 21, 2 PM – 10 PM", "Oven")
+        sam.rest(1.5)
+        sam.click(sam.button("Ask for this shift"))
+        sam.look(sam.page.get_by_text("Waiting for your manager", exact=True))
+    maria.go("/requests")
+    with stage.step("approve", maria):
+        row = maria.look(maria.page.locator("li", has_text="Open shift"), "Sam Rivera", "37.25 hours", "Spread of hours")
+        maria.rest(3)
+        maria.click(row.get_by_role("button", name="Approve"))
+        expect(maria.page.get_by_text("Request approved.")).to_be_visible()
+        maria.rest(0.8)
+
+
+def forecast(stage):
+    maria = Screen(stage, WIDE)
+    page = maria.page
+    maria.sign_in("maria")
+    maria.go("/forecast/upload")
+    with stage.step("upload", maria):
+        maria.look("#file")
+        page.set_input_files("#file", BUILD / "pizzo-sales.csv")
+        maria.rest(0.4)
+        maria.click(maria.button("Upload and preview"))
+        page.wait_for_url(re.compile(r"/upload/\d+$"))
+        maria.look("section[aria-labelledby=save-h]", "120", "new numbers")
+        maria.rest(1.5)
+        maria.click(maria.button("Save and train"))
+        page.wait_for_url(lambda url: "/upload/" not in url)
+    maria.go("/forecast?day=2026-11-22")
+    with stage.step("day", maria):
+        maria.look("section[aria-labelledby=day-h]", "likely", "sales before tax")
+        maria.rest(2)
+        maria.look("section[aria-labelledby=kitchen-h]")
+    maria.go("/forecast/week")
+    with stage.step("week", maria):
+        maria.look("section[aria-labelledby=week-h]", "Friday looks busiest")
+        maria.rest(1.5)
+        maria.look("section[aria-labelledby=order-h]")
+
+
+@dataclass
+class Scene:
+    act: object
+    steps: tuple
+
+
+SCENES = {
+    "morning": Scene(morning, ("login", "brief", "cheese", "order", "dough", "game")),
+    "deal": Scene(deal, ("deal", "profit", "live")),
+    "sick": Scene(sick, ("sick", "pickup", "approve")),
+    "forecast": Scene(forecast, ("upload", "day", "week")),
+}
+
+
+def film(name, shop, seconds):
+    """Record one scene on its own copy of the shop."""
+    folder = BUILD / name
+    folder.mkdir()
+    database = folder / "shop.db"
+    shutil.copy(BUILD / "shop.db", database)
+    if name == "forecast":
+        forget_old_sales(database, shop)
+    with web_app(database, folder / "server.log") as url, sample_site(url, folder / "site") as site, \
+            sync_playwright() as play:
+        stage = Stage(play, url, folder, seconds)
+        stage.site = site
+        if name != "forecast":  # the first forecast trains the models: do that before filming
+            warm = Screen(stage, WIDE)
+            warm.sign_in("maria")
+            for path in ("/today", "/dough", "/forecast?day=2026-11-22"):
+                warm.go(path)
+            warm.browser.close()
+        SCENES[name].act(stage)
+    if [step.name for step in stage.steps] != list(SCENES[name].steps):
+        raise RuntimeError(f"The steps of {name} don't match SCENES.")
+    return stage.steps
+
+
+# ---------- Pictures and video ----------
+
+FONTS = ("https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700"
+         "&family=Bricolage+Grotesque:opsz,wght@12..96,800&display=swap")
+
+
+def backdrop(step, text):
+    """The page behind the recording: the caption strip, a phone body, or the badges."""
+    def logo(name):
+        data = base64.b64encode((ROOT / "static" / "brand" / name).read_bytes()).decode()
+        return f'<img src="data:image/svg+xml;base64,{data}" alt="">'
+    inside = ""
+    if step.shape is None:
+        inside = (f'<div class="card">{logo("pizzo-logo.svg")}{logo("food-manager-engine-logo.svg")}</div>'
+                  '<div class="names"><span>Pizzo</span><span>Food Manager Engine</span></div>')
+    elif step.shape is PHONE:
+        (x, y), (w, h) = PHONE["at"], PHONE["size"]
+        inside = (f'<div class="phone" style="left:{x - 16}px;top:{y - 22}px;width:{w + 32}px;height:{h + 44}px"></div>'
+                  f'<div class="who">{escape(step.label)}</div>')
+    return f"""<!doctype html><link rel="stylesheet" href="{FONTS}"><style>
+      body{{margin:0;width:{WIDTH}px;height:{HEIGHT}px;background:#E7F3EC;position:relative;overflow:hidden;
+        font-family:'Atkinson Hyperlegible',sans-serif;color:#1F2A24}}
+      .strip{{position:absolute;left:0;right:0;bottom:0;height:{STRIP}px;background:#1F2A24;color:#fff;font-size:36px;
+        line-height:1.25;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 90px;
+        box-sizing:border-box;text-wrap:balance}}
+      .phone{{position:absolute;background:#1F2A24;border-radius:38px}}
+      .who{{position:absolute;left:0;width:680px;top:420px;text-align:right;font:800 54px 'Bricolage Grotesque'}}
+      .card,.names{{position:absolute;left:0;right:0;display:flex;justify-content:center;gap:160px}}
+      .card{{top:230px}} .card img{{width:380px;height:380px}}
+      .names{{top:660px;font:800 54px 'Bricolage Grotesque'}} .names span{{width:380px;text-align:center;white-space:nowrap;
+        display:flex;justify-content:center}}
+    </style>{inside}<div class="strip"><span>{escape(text)}</span></div>"""
+
+
+def draw_backdrops(steps, lines):
+    with sync_playwright() as play:
+        browser = play.chromium.launch()
+        page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
+        for step in steps:
+            page.set_content(backdrop(step, lines[step.name]))
+            page.evaluate("document.fonts.ready")
+            if page.evaluate("document.querySelector('.strip span').offsetHeight") > STRIP:
+                raise SystemExit(f"The caption for {step.name} is too long.")
+            page.screenshot(path=BUILD / f"{step.name}.png")
+        browser.close()
+
+
+COLOR = "out_color_matrix=bt709:out_range=tv"
+
+
+def render(step):
+    """One step as a clip: its backdrop, its recording and its line, all the same length."""
+    length = round((step.ends - step.begins) * FPS) / FPS
+    inputs = ["-loop", "1", "-framerate", FPS, "-i", BUILD / f"{step.name}.png", "-i", BUILD / f"{step.name}.wav"]
+    video = f"[0:v]scale={COLOR},format=yuv420p[back]"
+    if step.shape:
+        frames = sorted((max(at, step.begins), path) for at, path in step.frames)
+        listed = []
+        for (at, path), (after, _) in zip(frames, [*frames[1:], (step.ends, None)]):
+            listed.append(f"file '{path}'\nduration {max(after - at, 0.001):.4f}")
+        (BUILD / f"{step.name}.txt").write_text("\n".join(listed) + "\n")
+        inputs += ["-f", "concat", "-safe", "0", "-i", BUILD / f"{step.name}.txt"]
+        (x, y), (w, h) = step.shape["at"], step.shape["size"]
+        video += (f";[2:v]scale={w}:{h}:flags=lanczos:in_color_matrix=bt601:{COLOR},fps={FPS},format=yuv420p[app]"
+                  f";[back][app]overlay={x}:{y},format=yuv420p[out]")
+    else:
+        fade = "in:st=0" if step.name == "opening" else f"out:st={length - 0.6}"
+        video += f";[back]fade=t={fade}:d=0.6[out]"
+    clip = BUILD / f"{step.name}.mov"
+    run("ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex",
+        f"{video};[1:a]aresample=48000,adelay={int(LEAD * 1000)}:all=1,apad[voice]",
+        "-map", "[out]", "-map", "[voice]", "-t", f"{length:.4f}", "-r", FPS, "-c:v", "libx264", "-preset", "fast",
+        "-crf", "19", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-c:a", "pcm_s16le",
+        "-ac", "2", clip)
+    return clip
+
+
+def stitch(clips, target):
+    listing = BUILD / "clips.txt"
+    listing.write_text("".join(f"file '{clip}'\n" for clip in clips))
+    run("ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listing, "-c:v", "copy",
+        "-af", "loudnorm=I=-16:TP=-1.5", "-ar", "48000", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
+        "-metadata", "title=Food Manager Engine demo",
+        "-metadata", "comment=Sample data. The narration is an AI voice generated from demo/script.md.", target)
+    return float(run("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", target))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Record the demo video.")
+    parser.add_argument("--only", choices=SCENES, help="record one scene, to demo/build/")
+    only = parser.parse_args().only
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        raise SystemExit("Install ffmpeg first: brew install ffmpeg")
+    lines, started = read_script(), time.time()
+    shutil.rmtree(BUILD, ignore_errors=True)
+    BUILD.mkdir()
+
+    with ThreadPoolExecutor(2) as pool:
+        voice, shop = pool.submit(record_voice, lines), pool.submit(make_shop, BUILD / "shop.db")
+        seconds, shop = voice.result(), shop.result()
+    chosen = [only] if only else list(SCENES)
+    print(f"Recording {', '.join(chosen)}...")
+    with ThreadPoolExecutor(len(chosen)) as pool:
+        filmed = list(pool.map(lambda name: film(name, shop, seconds), chosen))
+    steps = [step for scene in filmed for step in scene]
+    if not only:
+        cards = [Step(name, 0, LEAD + seconds[name] + PAUSE) for name in ("opening", "closing")]
+        steps = [cards[0], *steps, cards[1]]
+
+    draw_backdrops(steps, lines)
+    with ThreadPoolExecutor(3) as pool:
+        clips = list(pool.map(render, steps))
+    draft = BUILD / (f"{only}.mp4" if only else "all.mp4")
+    length = stitch(clips, draft)
+    for step in steps:
+        print(f"  {step.name:9}{step.ends - step.begins:5.1f} s  voice {seconds[step.name]:4.1f} s  {len(step.frames):4} pictures")
+    if length > MAX_SECONDS:
+        raise SystemExit(f"The video is {length:.0f} seconds, over {MAX_SECONDS}. Shorten demo/script.md. Draft: {draft}")
+    if not only:
+        shutil.move(draft, VIDEO)
+    print(f"{VIDEO if not only else draft}: {length:.1f} seconds. Built in {time.time() - started:.0f} seconds.")
+
+
+if __name__ == "__main__":
+    main()
