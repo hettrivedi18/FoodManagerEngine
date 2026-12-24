@@ -1,25 +1,33 @@
-{% extends "base.html" %}
+{% extends "app.html" %}
 {% block title %}Staff{% endblock %}
 {% block content %}
 {% if link %}
-<p role="status">Send this link to {{ link_for.name }}. It works once and won't be shown again:<br>
+<p class="message" role="status">Send this link to {{ link_for.name }}. It works once and won't be shown again:<br>
   <code>{{ link }}</code></p>
 {% endif %}
-<ul>
-  {% for person in people %}
-  <li>{{ person.name }} ({{ person.email }}){% if not person.active %}: inactive{% else %}
-    <form method="post" action="{{ url_for('pages.staff_link', user_id=person.id) }}">
+<div class="stack">
+  <section class="panel" aria-labelledby="team-h">
+    <div class="head"><h2 id="team-h">Your team</h2></div>
+    <ul class="rows">
+      {% for person in people %}
+      <li><div><b>{{ person.name }}</b><small>{{ person.email }}</small></div>
+        {% if not person.active %}<span>Inactive</span>{% else %}
+        <form method="post" action="{{ url_for('pages.staff_link', user_id=person.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="act">{{ "Create password reset link" if person.password_hash else "Create invite link" }}<span class="visually-hidden"> for {{ person.name }}</span></button>
+        </form>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section class="panel" aria-labelledby="invite-h">
+    <div class="head"><h2 id="invite-h">Invite someone</h2></div>
+    <form method="post" action="{{ url_for('pages.invite') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button>{{ "Create password reset link" if person.password_hash else "Create invite link" }}</button>
-    </form>{% endif %}
-  </li>
-  {% endfor %}
-</ul>
-<h2>Invite someone</h2>
-<form method="post" action="{{ url_for('pages.invite') }}">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <p><label>Name <input name="name" maxlength="120" required></label></p>
-  <p><label>Email <input name="email" type="email" maxlength="254" required></label></p>
-  <button>Create invite link</button>
-</form>
+      <div class="field"><label for="name">Name</label><input id="name" name="name" maxlength="120" required></div>
+      <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" maxlength="254" required></div>
+      <button class="act primary">Create invite link</button>
+    </form>
+  </section>
+</div>
 {% endblock %}

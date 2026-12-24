@@ -1,0 +1,8 @@
+{% extends "app.html" %}
+{% block title %}{{ section.title or section.label }}{% endblock %}
+{% block content %}
+<section class="panel">
+  <h2>Coming in Phase {{ section.phase }}</h2>
+  <p class="sub">{{ section.about }}</p>
+</section>
+{% endblock %}

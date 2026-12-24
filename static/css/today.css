@@ -1,0 +1,99 @@
+/* The Today board. Panels and buttons are in app.css. */
+.top .date{color:var(--lake);font-weight:700;margin:0}
+.ask{display:flex;align-items:center;gap:10px;background:var(--white);border:2px solid var(--line);border-radius:14px;padding:6px 6px 6px 14px;min-width:min(380px,100%)}
+.ask input{border:0;font:inherit;flex:1;outline:none;background:none;min-width:0}
+.ask button{border:0;background:var(--lake);color:#fff;font-weight:700;border-radius:10px;padding:9px 14px}
+.ask:focus-within{border-color:var(--lake)}
+.ask button:disabled{background:var(--line);color:var(--stone)}
+.sample{margin:-8px 0 26px;padding:8px 14px;background:var(--sky);border-radius:12px;font-size:14px}
+
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:20px}
+
+/* Morning Brief: a kitchen order ticket */
+.brief{grid-column:span 8;background:var(--white);border-radius:8px 8px 20px 20px;padding:24px 26px 14px;position:relative;
+  box-shadow:0 1px 0 var(--line),0 20px 40px -30px rgba(31,42,36,.4);border:1px solid var(--line);border-top:0}
+.brief::before{content:"";position:absolute;left:-1px;right:-1px;top:-9px;height:18px;
+  background:radial-gradient(circle at 9px 0,transparent 8px,var(--white) 8.5px) 0 0/18px 18px repeat-x}
+.brief-head{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+.brief-head svg{width:68px;height:56px;flex:none}
+.brief-head h2{font:800 22px/1.1 var(--head)}
+.brief-head p{margin:2px 0 0;color:var(--stone);font-size:14px}
+.items{list-style:none;margin:8px 0 0;padding:0}
+.items li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;align-items:center;padding:13px 0;border-top:1px dashed var(--line)}
+.dot{width:28px;height:28px;border-radius:9px;display:grid;place-items:center}
+.dot svg{width:16px;height:16px}
+.d-basil{background:var(--mint)} .d-lake{background:var(--sky)} .d-saffron{background:var(--saffron-soft)} .d-tomato{background:var(--tomato-soft)}
+.items b{font-weight:700}
+.d-tomato svg{stroke:var(--tomato)} .d-basil svg{stroke:var(--basil)} .d-lake svg{stroke:var(--lake)} .d-saffron svg{stroke:var(--saffron-ink)}
+
+/* goals */
+.goals{grid-column:span 4}
+.goal{padding:12px 0;border-top:1px solid var(--line)}
+.goal:first-of-type{border-top:0;padding-top:2px}
+.goal .line1{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.goal .val{font:800 22px/1 var(--head)}
+.goal .tgt{color:var(--stone);font-size:14px}
+.status{font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border-radius:99px;padding:2px 9px}
+.hit{background:var(--mint);color:var(--basil-dark)} .miss{background:var(--tomato-soft);color:var(--tomato-ink)}
+.bar{height:8px;background:var(--flour);border-radius:99px;margin-top:8px;position:relative;overflow:visible}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px}
+.bar .good{background:var(--basil)} .bar .bad{background:var(--tomato)}
+.bar .mark{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink);opacity:.55}
+
+/* sales chart */
+.sales{grid-column:span 8;position:relative}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--stone);margin:-6px 0 6px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:12px;height:12px;border-radius:3px;display:inline-block}
+.sw.sold{background:var(--basil)} .sw.forecast{background:repeating-linear-gradient(135deg,#2E6DB4 0 3px,#8FB4E0 3px 6px)}
+.chart{width:100%;height:240px;display:block}
+.chart text{font:400 12px var(--body);fill:var(--stone)}
+.chart .tag{font:700 12px var(--body);fill:var(--lake)}
+.takeaway{margin:10px 0 0;padding:12px 14px;background:var(--sky);border-radius:12px;font-size:15px}
+
+/* dough plan */
+.dough{grid-column:span 4;display:flex;flex-direction:column}
+.balls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:18px}
+.ball{background:var(--mint);border-radius:14px;padding:14px}
+.ball .num{font:800 38px/1 var(--head);color:var(--basil)}
+.ball small{display:block;color:var(--stone);margin-top:4px}
+.flour{font-size:15px}
+.flourbar{height:14px;border-radius:99px;background:var(--flour);border:1px solid var(--line);margin:8px 0 6px;position:relative;overflow:hidden}
+.flourbar i{position:absolute;inset:0 auto 0 0;background:var(--basil)}
+.flourbar em{position:absolute;inset:0 0 0 auto;background:repeating-linear-gradient(135deg,var(--tomato-soft) 0 6px,#f6d3ce 6px 12px)}
+.short{color:var(--tomato-ink);font-weight:700}
+.dough .act{margin-top:18px;align-self:flex-start}
+
+/* small tiles */
+.third{grid-column:span 4}
+.big{font:800 34px/1 var(--head)}
+.cheese .big{color:var(--tomato)}
+.cheese .over{color:var(--stone)}
+.cheese > .sub,.deal > .sub{margin:0}
+.cheese .compare{display:grid;gap:10px;margin:14px 0}
+.cmp{display:grid;grid-template-columns:70px 1fr 56px;gap:10px;align-items:center;font-size:14px}
+.cmp .track{height:12px;background:var(--flour);border-radius:99px;overflow:hidden}
+.cmp .track i{display:block;height:100%;border-radius:99px}
+.track .recipe{background:var(--lake)} .track .used{background:var(--tomato)}
+.people{list-style:none;margin:0;padding:0}
+.people li{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.people li:first-child{border-top:0}
+.people .avatar{width:34px;height:34px;font-size:13px}
+.avatar.basil{background:var(--basil)} .avatar.saffron{background:var(--saffron-ink)} .avatar.stone{background:var(--stone)}
+.people small{color:var(--stone);display:block;line-height:1.2}
+.people .time{margin-left:auto;color:var(--stone);font-size:14px;white-space:nowrap}
+.deal{background:var(--saffron-soft);border-color:#F6DFA8}
+.deal .big{color:var(--saffron-ink)}
+.deal .ends{color:var(--saffron-ink)}
+.sold-line{margin:12px 0 4px}
+.pill{display:inline-block;background:var(--white);border-radius:99px;padding:2px 10px;font-size:13px;font-weight:700;color:var(--saffron-ink)}
+
+@media (max-width:1100px){
+  .brief,.goals,.sales,.dough{grid-column:span 12}
+  .third{grid-column:span 6}
+}
+@media (max-width:760px){
+  .third{grid-column:span 12}
+  .items li{grid-template-columns:28px minmax(0,1fr)}
+  .items .act{grid-column:2;justify-self:start}
+}

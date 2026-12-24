@@ -1,29 +1,27 @@
+{# Every page's head. On its own it shows signed-out pages as one card; app.html and login.html replace the body. #}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}{% endblock %} · Food Manager Engine</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{% block title %}{% endblock %} · Pizzo</title>
+  <link rel="icon" href="{{ url_for('static', filename='brand/pizzo-logo.svg') }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  {% block css %}{% endblock %}
 </head>
-<body>
-  {% if current_user.is_authenticated %}
-  <nav>
-    {% if current_user.role == "manager" %}
-    <a href="{{ url_for('pages.today') }}">Today</a>
-    <a href="{{ url_for('pages.staff') }}">Staff</a>
-    {% else %}
-    <a href="{{ url_for('pages.my_shifts') }}">My shifts</a>
-    {% endif %}
-    <form method="post" action="{{ url_for('auth.logout') }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button>Log out {{ current_user.name }}</button>
-    </form>
-  </nav>
-  {% endif %}
-  <main>
+<body class="{% block body_class %}{% endblock %}">
+{% block body %}
+<main class="center">
+  <div class="brandrow"><img src="{{ url_for('static', filename='brand/pizzo-logo.svg') }}" alt=""><b>Pizzo</b></div>
+  <div class="card">
     <h1>{{ self.title() }}</h1>
-    {% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}
+    {% include "_messages.html" %}
     {% block content %}{% endblock %}
-  </main>
+  </div>
+</main>
+{% endblock %}
 </body>
 </html>

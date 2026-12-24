@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "app.html" if current_user.is_authenticated else "base.html" %}
 {% block title %}{{ error.name }}{% endblock %}
 {% block content %}
 <p>{{ error.description }}</p>

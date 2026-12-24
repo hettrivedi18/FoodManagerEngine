@@ -35,6 +35,10 @@ class SignedIn(UserMixin):
         self.restaurant_id = user.restaurant_id
         self.session_key = user.session_key
 
+    @property
+    def initials(self):
+        return "".join(word[0] for word in self.name.split()[:2]).upper()
+
     def get_id(self):
         return f"{self.restaurant_id}:{self.id}:{self.session_key}"
 
@@ -135,7 +139,7 @@ def login():
             db = open_shop(user.restaurant_id)
             record_audit(db, user.id, "login_failed")
             db.commit()
-        flash("Wrong email or password.")
+        flash("Wrong email or password.", "error")
         return render_template("login.html", email=email), 401
 
     for key in keys:
@@ -209,7 +213,7 @@ def choose_password(token, purpose):
     if not problem and password != request.form.get("confirm"):
         problem = "The passwords don't match."
     if problem:
-        flash(problem)
+        flash(problem, "error")
         return render_template("set_password.html", purpose=purpose), 400
 
     db = open_shop(found.restaurant_id)

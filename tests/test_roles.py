@@ -1,9 +1,10 @@
 """Every route is checked, so a new page must be added to a list here to be open to anyone but managers."""
 from conftest import MANAGER, STAFF
 
-PUBLIC = {"auth.login", "auth.forgot_password", "auth.accept_invite", "auth.reset_password"}
-ANY_USER = {"pages.home", "auth.logout"}
-STAFF_ONLY = {"pages.my_shifts"}
+PUBLIC = {"static", "auth.login", "auth.forgot_password", "auth.accept_invite", "auth.reset_password"}
+ANY_USER = {"pages.home", "pages.more", "auth.logout"}
+STAFF_ONLY = {"pages.my_shifts", "pages.availability", "pages.my_requests", "pages.my_hours",
+              "pages.documents", "pages.notifications"}
 
 
 def visits(app, skip):

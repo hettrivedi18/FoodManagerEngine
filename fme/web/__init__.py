@@ -10,16 +10,20 @@ from datetime import timedelta
 from pathlib import Path
 
 from dotenv import dotenv_values
-from flask import Flask, render_template
+from flask import Flask, render_template, request
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
+from flask_login import current_user
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.exceptions import HTTPException
 
 from fme.db import make_engine
 from fme.mail import BACKENDS
+from fme.web.nav import nav_for
+from fme.web.sample_data import WAITING
 
-ENV_FILE = Path(__file__).resolve().parent.parent.parent / ".env"
+ROOT = Path(__file__).resolve().parent.parent.parent
+ENV_FILE = ROOT / ".env"
 SESSION_HOURS = 8
 
 
@@ -61,7 +65,8 @@ def load_config():
 def create_app():
     from fme.web import auth, pages
 
-    app = Flask(__name__, static_folder=None)
+    app = Flask(__name__, static_folder=ROOT / "static", static_url_path="/static")
+    auth.public(app.view_functions["static"])
     app.config.update(load_config())
     app.extensions["engine"] = make_engine()
     # Counts are kept in memory, so limits only hold with one server process.
@@ -71,13 +76,22 @@ def create_app():
     app.register_blueprint(auth.bp)
     app.register_blueprint(pages.bp)
 
+    @app.context_processor
+    def add_navigation():
+        if not current_user.is_authenticated:
+            return {}
+        return {**nav_for(current_user.role), "waiting": WAITING}
+
     @app.errorhandler(HTTPException)
     def show_error(error):
         return render_template("error.html", error=error), error.code
 
     @app.after_request
     def add_headers(response):
-        response.headers["Cache-Control"] = "no-store"  # no private pages via the Back button
+        # No private pages via the Back button. Static files keep Flask's default: browsers
+        # store them, but check for a newer copy each time.
+        if request.endpoint != "static" or response.status_code >= 400:
+            response.headers["Cache-Control"] = "no-store"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"  # reset links stay out of other sites' logs

@@ -1,3 +1,129 @@
-{% extends "base.html" %}
+{% extends "app.html" %}
 {% block title %}Today{% endblock %}
-{% block content %}<p>The Today board arrives in Phase C.</p>{% endblock %}
+{% block css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/today.css') }}">{% endblock %}
+{% block header %}
+<div class="top">
+  <div>
+    <p class="date">{{ date }}</p>
+    <h1>Good morning, {{ current_user.name.split()[0] }}</h1>
+  </div>
+  <form class="ask" role="search">
+    <input aria-label="Ask Sous (coming soon)" placeholder="Ask Sous: coming soon" disabled>
+    <button disabled>Ask</button>
+  </form>
+</div>
+<p class="sample"><b>Sample data.</b> These numbers are made up until your shop's real data is connected.</p>
+{% endblock %}
+{% block content %}
+{% set tone_icons = {
+  "tomato": '<path d="M12 7v6M12 17h.01"/>',
+  "basil": '<circle cx="12" cy="12" r="6"/>',
+  "lake": '<path d="M4 17l5-5 4 3 7-8"/>',
+  "saffron": '<path d="M12 4v16M4 12h16"/>',
+} %}
+<div class="grid">
+  <section class="brief" aria-labelledby="brief-h">
+    <div class="brief-head">
+      <svg viewBox="0 0 150 120" aria-hidden="true">
+        <defs>
+          <radialGradient id="t-head" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#6FA3DE"/><stop offset=".45" stop-color="#2E6DB4"/><stop offset="1" stop-color="#1D4C85"/></radialGradient>
+          <linearGradient id="t-screen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#E8F1FA"/><stop offset="1" stop-color="#C9DCF1"/></linearGradient>
+          <radialGradient id="t-hat" cx="40%" cy="30%" r="75%"><stop offset="0" stop-color="#fff"/><stop offset=".7" stop-color="#F3F5F2"/><stop offset="1" stop-color="#D6DDD8"/></radialGradient>
+          <radialGradient id="t-bolt" cx="35%" cy="30%" r="70%"><stop offset="0" stop-color="#FFE29A"/><stop offset=".6" stop-color="#F2B33D"/><stop offset="1" stop-color="#B87F14"/></radialGradient>
+        </defs>
+        <circle cx="57" cy="21" r="16" fill="url(#t-hat)"/><circle cx="93" cy="21" r="16" fill="url(#t-hat)"/><circle cx="75" cy="14" r="18" fill="url(#t-hat)"/><rect x="50" y="24" width="50" height="16" rx="5" fill="url(#t-hat)"/>
+        <circle cx="33" cy="68" r="6.5" fill="url(#t-bolt)"/><circle cx="117" cy="68" r="6.5" fill="url(#t-bolt)"/>
+        <rect x="35" y="36" width="80" height="64" rx="26" fill="url(#t-head)"/>
+        <rect x="44" y="46" width="62" height="45" rx="17" fill="url(#t-screen)"/>
+        <ellipse cx="62" cy="65" rx="6.5" ry="7.5" fill="#1F2A24"/><ellipse cx="88" cy="65" rx="6.5" ry="7.5" fill="#1F2A24"/>
+        <circle cx="64.5" cy="62" r="2.4" fill="#fff"/><circle cx="90.5" cy="62" r="2.4" fill="#fff"/>
+        <path d="M66 78 Q75 87 84 78" fill="none" stroke="#1F2A24" stroke-width="3.5" stroke-linecap="round"/>
+        <path d="M50 52 q8 -4 18 -3 l-14 22 q-6 -8 -4 -19z" fill="#fff" opacity=".5"/>
+      </svg>
+      <div>
+        <h2 id="brief-h">Morning Brief</h2>
+        <p>Sous checked everything at {{ brief.time }} · {{ brief["items"] | length }} things need you</p>
+      </div>
+    </div>
+    <ul class="items">
+      {% for item in brief["items"] %}
+      <li><span class="dot d-{{ item.tone }}"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">{{ tone_icons[item.tone] | safe }}</svg></span>
+        <span><b>{{ item.title }}</b> {{ item.text }}</span>
+        <a class="act{{ ' primary' if item.primary }}" href="{{ url_for('pages.' ~ item.section) }}">{{ item.action }}</a></li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="panel goals" aria-labelledby="goals-h">
+    <div class="head"><div><h2 id="goals-h">Yesterday vs. goals</h2><p class="sub">{{ goals.date }}</p></div></div>
+    {% for goal in goals["items"] %}
+    <div class="goal">
+      <div class="line1"><span>{{ goal.name }}</span>
+        {% if goal.hit %}<span class="status hit">✓ Hit</span>{% else %}<span class="status miss">✗ {{ goal.miss }}</span>{% endif %}</div>
+      <div class="line1"><span class="val">{{ goal.value }}</span><span class="tgt">goal {{ goal.goal }}</span></div>
+      <div class="bar"><i class="{{ 'good' if goal.hit else 'bad' }}" style="width:{{ goal.fill }}%"></i><span class="mark" style="left:{{ goal.mark }}%"></span></div>
+    </div>
+    {% endfor %}
+  </section>
+
+  {% set sold_days = sales.days | rejectattr("forecast") | list | length %}
+  {% set coming_days = sales.days | selectattr("forecast") | list | length - 1 %}
+  <section class="panel sales" aria-labelledby="sales-h">
+    <div class="head"><div><h2 id="sales-h">Pies sold and what's coming</h2>
+      <p class="sub">Last <span class="wide-only">{{ sold_days }}</span><span class="phone-only">4</span> days, plus Sous's forecast for today and the next {{ coming_days }}</p></div></div>
+    <div class="legend"><span><i class="sw sold"></i>Sold</span><span><i class="sw forecast"></i>Forecast</span></div>
+    <svg class="chart" id="chart" role="img" aria-label="Bar chart of pies sold per day, then the forecast. The table after it has the numbers."></svg>
+    <script type="application/json" id="chart-data">{{ sales.days | tojson }}</script>
+    <div class="visually-hidden"><table>
+      <caption>Pies per day</caption>
+      <tr><th scope="col">Day</th><th scope="col">Pies</th><th scope="col">Sold or forecast</th></tr>
+      {% for day in sales.days %}
+      <tr><th scope="row">{{ day.day }}{% if day.tag %} ({{ day.tag }}){% endif %}</th><td>{{ day.pies }}</td><td>{{ "Forecast" if day.forecast else "Sold" }}</td></tr>
+      {% endfor %}
+    </table></div>
+    <p class="takeaway"><b>{{ sales.headline }}</b> {{ sales.why }}</p>
+  </section>
+
+  {% set flour_percent = (100 * dough.flour_have / dough.flour_need) | round | int %}
+  <section class="panel dough" aria-labelledby="dough-h">
+    <div class="head"><div><h2 id="dough-h">Tonight's dough</h2><p class="sub">Cold-ferments for {{ dough.for_day }}</p></div></div>
+    <div class="balls">
+      <div class="ball"><span class="num">{{ dough.large }}</span><small>large balls (22 oz)</small></div>
+      <div class="ball"><span class="num">{{ dough.medium }}</span><small>medium balls (13 oz)</small></div>
+    </div>
+    <div class="flour">
+      <b>Flour: need {{ dough.flour_need }} lb, have {{ dough.flour_have }} lb</b>
+      <div class="flourbar" role="img" aria-label="{{ dough.flour_have }} of {{ dough.flour_need }} pounds of flour on hand"><i style="width:{{ flour_percent }}%"></i><em style="width:{{ 100 - flour_percent }}%"></em></div>
+      <span class="short">{{ dough.flour_need - dough.flour_have }} lb short</span>
+    </div>
+    <a class="act primary" href="{{ url_for('pages.orders') }}">{{ dough.order }}</a>
+  </section>
+
+  <section class="panel third cheese" aria-labelledby="cheese-h">
+    <div class="head"><div><h2 id="cheese-h">Cheese check</h2><p class="sub">This week, mozzarella</p></div></div>
+    <span class="big">+{{ cheese.used_lb - cheese.recipe_lb }} lb</span> <span class="over">over recipe · about {{ cheese.cost }}</span>
+    <div class="compare">
+      <div class="cmp"><span>Recipes</span><span class="track"><i class="recipe" style="width:{{ (100 * cheese.recipe_lb / cheese.used_lb) | round | int }}%"></i></span><span>{{ cheese.recipe_lb }} lb</span></div>
+      <div class="cmp"><span>Used</span><span class="track"><i class="used" style="width:100%"></i></span><span>{{ cheese.used_lb }} lb</span></div>
+    </div>
+    <p class="sub">{{ cheese.tip }}</p>
+  </section>
+
+  <section class="panel third" aria-labelledby="crew-h">
+    <div class="head"><div><h2 id="crew-h">Working now</h2><p class="sub">{{ crew | length }} on shift</p></div><a class="link" href="{{ url_for('pages.schedule') }}">Schedule</a></div>
+    <ul class="people">
+      {% for person in crew %}
+      <li><span class="avatar {{ loop.cycle('basil', 'lake', 'saffron', 'stone') }}" aria-hidden="true">{{ person.name[:2] | upper }}</span><div><b>{{ person.name }}</b><small>{{ person.job }}</small></div><span class="time">{{ person.time }}</span></li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="panel third deal" aria-labelledby="deal-h">
+    <div class="head"><div><h2 id="deal-h">Deal live</h2><p class="sub ends">Ends {{ deal.ends }}</p></div><span class="pill">On your website</span></div>
+    <span class="big">{{ deal.title }}</span>
+    <p class="sold-line">Sold <b>{{ deal.sold }}</b> this week · food cost <b>{{ deal.food_cost }}</b></p>
+    <p class="sub">{{ deal.note }}</p>
+  </section>
+</div>
+<script src="{{ url_for('static', filename='js/today.js') }}"></script>
+{% endblock %}

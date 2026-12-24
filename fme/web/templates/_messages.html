@@ -1,0 +1,4 @@
+{% for category, message in get_flashed_messages(with_categories=true) %}
+{% if category == "error" %}<p class="message error" id="error" role="alert">{{ message }}</p>
+{% else %}<p class="message" role="status">{{ message }}</p>{% endif %}
+{% endfor %}

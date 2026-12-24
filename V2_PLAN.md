@@ -117,6 +117,13 @@ No real payroll or tax filing in v2.
 - **Roles:** dough maker, pizza maker, oven, cashier, delivery driver, dishwasher.
 - The manager sets the **minimum staff per role per shift**. The forecast suggests extra staff: *"Bills game: +1 oven, +2 drivers."*
 - **Schedule builder:** live warnings before publishing.
+- **Weekly schedule (the manager's Schedule page):** a weekly grid.
+  - Rows are every staff member, including the manager; columns are Mon–Sun. Each cell shows that person's shifts with role and times.
+  - Filters by role: dough, pizza maker, oven, cashier, delivery, dishwasher.
+  - Each person's weekly hours are shown, with overtime and NY rule warnings inline.
+  - Open shifts and "needs cover" have their own row.
+  - The manager's own shifts appear in this grid, so managers don't need a separate "My shifts" page.
+  - Staff still see only their own shifts.
 - **Requests:** a sick call-out marks the shift "needs cover" and suggests available staff who won't go into overtime.
 
 ### New York rules (stored as settings with effective dates; the app warns, the manager decides)
@@ -187,7 +194,7 @@ Every table except `settings` has `restaurant_id`.
 | **B. Security** | Login, invites, roles, CSRF, rate limit, audit log | Tests: wrong password, lockout after 5, staff blocked from manager pages |
 | **C. Web app shell** | Login page with logos, sidebar, Today board, mobile layout | Reviewed on phone and laptop screenshots |
 | **D. Pizza core** | Recipes & live costing, dough planner, cheese check, orders, bills, complaints log, goals | Dough plan and cheese variance have tests with known answers |
-| **E. Staff** | Staff portal, schedule builder, requests, NY rule warnings | One test per NY rule |
+| **E. Staff** | Staff portal, schedule builder (weekly grid), requests, NY rule warnings | One test per NY rule |
 | **F. Forecast + deals + Morning Check** | Events, gradient boosting vs. baseline (MAE, time split), "why" text, deals with profit check, public feed, 9 AM Morning Brief | MAE table in README; deals.json shows live deals only |
 | **G. Demo** | README with screenshots, 60-second video | A stranger runs it in 5 minutes |
 
