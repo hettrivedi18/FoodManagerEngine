@@ -4,7 +4,7 @@
 <div class="nav">
   {% for section in sections %}
   <a href="{{ url_for(section.endpoint) }}"{% if section.contains(request.path) %} aria-current="page"{% endif %}><svg aria-hidden="true"><use href="#i-{{ section.icon }}"/></svg>{{ section.label }}
-    {%- if waiting[section.name] %}<span class="badge">{{ waiting[section.name] }}<span class="visually-hidden"> waiting</span></span>{% endif %}</a>
+    {%- if waiting[section.name] %}<span class="badge">{{ waiting[section.name] }} sample</span>{% endif %}</a>
   {% endfor %}
 </div>
 {% endfor %}

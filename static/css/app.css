@@ -21,9 +21,9 @@ h1{font:800 clamp(28px,3vw,38px)/1.1 var(--head);letter-spacing:-.025em;margin:2
 /* ---------- forms and messages ---------- */
 label{display:block;font-weight:700;margin:0 0 6px}
 .field{margin-bottom:18px}
-.field input{width:100%;font:400 17px var(--body);color:var(--ink);padding:14px 16px;border:2px solid var(--line);
+.field input,.field select{width:100%;font:400 17px var(--body);color:var(--ink);padding:14px 16px;border:2px solid var(--line);
   border-radius:12px;background:var(--flour);transition:border-color .15s}
-.field input:focus{border-color:var(--lake);background:var(--white);outline:none}
+.field input:focus,.field select:focus{border-color:var(--lake);background:var(--white);outline:none}
 .submit{width:100%;border:0;border-radius:14px;background:var(--basil);color:#fff;
   font:700 18px var(--body);padding:16px;transition:background .15s}
 .submit:hover{background:var(--basil-dark)}
@@ -75,12 +75,44 @@ label{display:block;font-weight:700;margin:0 0 6px}
 .act.primary:hover{background:var(--basil-dark);color:#fff}
 
 /* staff page */
-.stack{display:grid;gap:20px;max-width:760px}
+.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;max-width:760px}
+.stack > .panel{grid-column:1}  /* the tile classes in today.css set other columns */
 .stack .field{max-width:420px}
 .rows{list-style:none;margin:0;padding:0}
 .rows li{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line)}
 .rows li:first-child{border-top:0}
 .rows small{display:block;color:var(--stone);font-size:14px;overflow-wrap:anywhere}
+
+/* kitchen, buying and goals pages */
+.inline{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}
+.inline label{font-size:14px;margin-bottom:4px}
+.inline input,.inline select,.entry input,.data input{font:400 16px var(--body);color:var(--ink);padding:8px 10px;min-height:44px;border:2px solid var(--line);border-radius:10px;background:var(--flour);max-width:100%}
+.inline input:not([type=date]),.entry input,.data input{width:88px}
+.stack .act{min-height:44px}
+.stack form > .sub{margin-bottom:12px}
+.buttons{margin-top:12px;display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
+.act.danger{color:var(--tomato-ink)}
+.act.danger:hover{border-color:var(--tomato-ink)}
+.entry{margin-bottom:16px}
+.entry li{flex-wrap:nowrap}
+.entry li > span{white-space:nowrap}
+.entry label{margin:0}
+.entry small{font-weight:400}
+fieldset{border:0;margin:0;padding:8px 0 20px}
+legend{font:800 17px var(--head);padding:0;margin-bottom:0}
+.scroll{overflow-x:auto;margin-bottom:16px}
+.data{border-collapse:collapse;width:100%}
+.data th,.data td{text-align:left;padding:10px 12px 10px 0;border-top:1px solid var(--line)}
+.data tr:first-child th{border-top:0;color:var(--stone);font-size:14px;white-space:nowrap}
+.data td{white-space:nowrap}
+.data small{display:block;color:var(--stone);font-weight:400}
+.total{border-top:1px solid var(--line);padding-top:12px}
+.steps{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;padding:0}
+.steps li{padding:2px 10px;border-radius:99px;border:1px solid var(--line);color:var(--stone);font-size:13px;font-weight:700}
+.steps .done{background:var(--mint);border-color:var(--mint);color:var(--basil-dark)}
+.status{font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border-radius:99px;padding:2px 9px}
+.hit{background:var(--mint);color:var(--basil-dark)} .miss{background:var(--tomato-soft);color:var(--tomato-ink)}
+.warn{background:var(--saffron-soft);color:var(--saffron-ink)}
 
 /* More page */
 .more{display:flex;flex-direction:column;gap:6px;max-width:480px}
@@ -94,6 +126,8 @@ label{display:block;font-weight:700;margin:0 0 6px}
   .wide-only{display:none}
   .app{grid-template-columns:minmax(0,1fr)}
   .side{display:none}
+  .data th,.data td{padding-right:6px}
+  .data input{width:56px;padding:8px 6px}
   .app main{padding-bottom:96px}
   .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;background:var(--white);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:5}
   .tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:700;color:var(--stone);padding:6px 0;min-height:52px}

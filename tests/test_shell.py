@@ -34,14 +34,6 @@ def test_today_needs_a_login(client):
     assert (reply.status_code, reply.location) == (302, "/login")
 
 
-def test_today_shows_the_board_marked_as_sample_data(log_in):
-    page = log_in(MANAGER).get("/today").text
-    for text in ("Good morning, Maria", "Sample data", "Morning Brief", "Yesterday vs. goals", "Tonight&#39;s dough",
-                 "28 lb short", "Cheese check", "+18 lb", "Working now", "Deal live"):
-        assert text in page or text.replace("&#39;", "'") in page, text
-    assert "Last <span class=\"wide-only\">6</span>" in page
-
-
 @pytest.mark.parametrize("email, home, mine, others", [
     (MANAGER, "/today", MANAGER_PATHS, STAFF_PATHS),
     (STAFF, "/my-shifts", STAFF_PATHS, MANAGER_PATHS),

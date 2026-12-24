@@ -1,0 +1,7 @@
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field"><label for="kind">What went wrong?</label><select id="kind" name="kind" required>{% for value, label in kinds.items() %}<option value="{{ value }}"{{ " selected" if request.form.kind == value }}>{{ label }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="channel">How did you hear?</label><select id="channel" name="channel" required>{% for value, label in channels.items() %}<option value="{{ value }}"{{ " selected" if request.form.channel == value }}>{{ label }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="happened_at">When</label><input id="happened_at" name="happened_at" type="datetime-local" value="{{ request.form.happened_at or now }}" required></div>
+  <div class="field"><label for="note">Order or note (optional)</label><input id="note" name="note" maxlength="1000" value="{{ request.form.note }}"></div>
+  <button class="act primary">Save complaint</button>
+</form>

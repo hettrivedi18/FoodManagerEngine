@@ -1,0 +1,34 @@
+{% extends "app.html" %}
+{% block title %}Dough plan{% endblock %}
+{% block css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/today.css') }}">{% endblock %}
+{% block content %}
+<div class="stack">
+  <section class="panel dough" aria-labelledby="plan-h">
+    <div class="head"><div><h2 id="plan-h">Make tonight</h2><p class="sub">Cold-ferments for {{ plan.for_day | day }}. Based on your last 4 usual {{ plan.for_day.strftime("%A") }}s; events aren't counted yet.</p></div></div>
+    {% include "_dough_plan.html" %}
+  </section>
+  <section class="panel" aria-labelledby="made-h">
+    <div class="head"><h2 id="made-h">Record dough made today</h2></div>
+    <form class="inline" method="post" action="{{ url_for('pages.dough_made') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div><label for="size">Size</label><select id="size" name="size">{% for size in sizes %}<option value="{{ size }}">{{ size | capitalize }}</option>{% endfor %}</select></div>
+      <div><label for="balls">Balls</label><input id="balls" name="balls" inputmode="numeric" required></div>
+      <button class="act primary">Save</button>
+    </form>
+  </section>
+  <section class="panel" aria-labelledby="cooler-h">
+    <div class="head"><div><h2 id="cooler-h">In the cooler</h2><p class="sub">Dough is good for 3 days. Use the oldest first.</p></div></div>
+    <ul class="rows">
+      {% for batch, state in batches %}
+      <li><div><b>{{ batch.balls_left }} {{ batch.size }}</b><small>Made {{ batch.made_on | day }}</small>
+          {% if state == "old" %}<span class="status miss">✗ Past 3 days</span>{% elif state == "today" %}<span class="status warn">! Use today</span>{% endif %}</div>
+        <div class="buttons">
+          <form class="inline" method="post" action="{{ url_for('pages.dough_left', batch_id=batch.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div><label for="left-{{ batch.id }}">Left</label><input id="left-{{ batch.id }}" name="left" value="{{ batch.balls_left }}" inputmode="numeric" required></div><button class="act">Update</button></form>
+          <form method="post" action="{{ url_for('pages.dough_left', batch_id=batch.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="left" value="0"><button class="act">All used</button></form>
+          <form method="post" action="{{ url_for('pages.dough_toss', batch_id=batch.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act danger">Toss {{ batch.balls_left }}</button></form>
+        </div></li>
+      {% else %}<li>No dough recorded.</li>{% endfor %}
+    </ul>
+  </section>
+</div>
+{% endblock %}

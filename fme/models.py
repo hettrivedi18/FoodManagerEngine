@@ -57,6 +57,9 @@ def one_of(column, *values):
 
 JOBS = ("dough_maker", "pizza_maker", "oven", "cashier", "driver", "dishwasher")
 SIZES = ("large", "medium")
+COMPLAINT_KINDS = ("late", "cold", "wrong_order", "quality", "staff")
+CHANNELS = ("phone", "in_person", "delivery_app", "review")
+GOAL_METRICS = ("sales", "food_cost_pct", "labor_cost_pct", "waste")
 
 
 class Base(DeclarativeBase):
@@ -288,7 +291,10 @@ class DoughBatch(ShopOwned, Base):
 
     made_on: Mapped[date]
     size: Mapped[str] = mapped_column(String(10))
-    balls: Mapped[int]
+    balls: Mapped[int]  # made
+    balls_left: Mapped[int]  # not used or tossed yet
+    balls_tossed: Mapped[int] = mapped_column(default=0)
+    tossed_on: Mapped[date | None]
 
 
 class Event(ShopOwned, Base):
@@ -331,7 +337,11 @@ class Order(ShopOwned, Base):
     supplier_id: Mapped[int]
     status: Mapped[str] = mapped_column(String(10), default="draft")
     needed_on: Mapped[date | None]
+    received_on: Mapped[date | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+    supplier: Mapped[Supplier] = relationship(viewonly=True)
+    lines: Mapped[list["OrderLine"]] = relationship(viewonly=True, order_by="OrderLine.id")
 
 
 class OrderLine(ShopOwned, Base):
@@ -341,7 +351,12 @@ class OrderLine(ShopOwned, Base):
     order_id: Mapped[int]
     ingredient_id: Mapped[int]
     packs: Mapped[int]
+    packs_received: Mapped[int | None]  # empty until the order is received
+    # Copied from the ingredient, which may change later.
+    pack_size: Mapped[Decimal] = mapped_column(ExactDecimal)
     pack_price_cents: Mapped[int] = mapped_column(Cents)
+
+    ingredient: Mapped[Ingredient] = relationship(viewonly=True)
 
 
 class Bill(ShopOwned, Base):
@@ -355,6 +370,49 @@ class Bill(ShopOwned, Base):
     billed_on: Mapped[date]
     due_on: Mapped[date | None]
     paid_on: Mapped[date | None]
+
+    supplier: Mapped[Supplier] = relationship(viewonly=True)
+    lines: Mapped[list["BillLine"]] = relationship(viewonly=True, order_by="BillLine.id")
+
+
+class BillLine(ShopOwned, Base):
+    __tablename__ = "bill_lines"
+    links = {"bill_id": "bills", "ingredient_id": "ingredients"}
+
+    bill_id: Mapped[int]
+    ingredient_id: Mapped[int]
+    packs: Mapped[int]
+    pack_size: Mapped[Decimal] = mapped_column(ExactDecimal)
+    pack_price_cents: Mapped[int] = mapped_column(Cents)
+
+    ingredient: Mapped[Ingredient] = relationship(viewonly=True)
+
+
+# ---------- Complaints and goals ----------
+
+class Complaint(ShopOwned, Base):
+    __tablename__ = "complaints"
+    links = {"user_id": "users"}
+    rules = (one_of("kind", *COMPLAINT_KINDS), one_of("channel", *CHANNELS))
+
+    user_id: Mapped[int]  # who logged it
+    kind: Mapped[str] = mapped_column(String(20))
+    channel: Mapped[str] = mapped_column(String(20))
+    note: Mapped[str | None] = mapped_column(Text)
+    happened_at: Mapped[datetime]  # UTC
+
+
+class Goal(ShopOwned, Base):
+    """The manager's target for one number, checked per day or per week."""
+    __tablename__ = "goals"
+    rules = (
+        one_of("metric", *GOAL_METRICS), one_of("period", "day", "week"),
+        UniqueConstraint("restaurant_id", "metric"),
+    )
+
+    metric: Mapped[str] = mapped_column(String(20))
+    period: Mapped[str] = mapped_column(String(10))
+    target: Mapped[Decimal] = mapped_column(ExactDecimal)  # dollars, or a percentage like 26
 
 
 # ---------- Scheduling ----------

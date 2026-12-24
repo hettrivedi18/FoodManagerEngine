@@ -1,0 +1,21 @@
+{% extends "app.html" %}
+{% block title %}Complaints{% endblock %}
+{% block content %}
+<div class="stack">
+  {% if repeats %}
+  <section class="panel" aria-labelledby="repeat-h">
+    <div class="head"><div><h2 id="repeat-h">Repeats</h2><p class="sub">Last 7 days</p></div></div>
+    <ul class="rows">{% for count, label, pattern in repeats %}<li><span><b>{{ count }} × {{ label }}</b>{% if pattern %}, {{ pattern }}{% endif %}</span></li>{% endfor %}</ul>
+  </section>{% endif %}
+  <section class="panel" aria-labelledby="log-h">
+    <div class="head"><h2 id="log-h">Log a complaint</h2></div>
+    {% include "_complaint_form.html" %}
+  </section>
+  <section class="panel" aria-labelledby="recent-h">
+    <div class="head"><h2 id="recent-h">Recent</h2></div>
+    <ul class="rows">{% for complaint, name, when in complaints %}
+      <li><div><b>{{ kinds[complaint.kind] }}</b> · {{ channels[complaint.channel] }}{% if complaint.note %}<br>{{ complaint.note }}{% endif %}<small>{{ when | moment }} · logged by {{ name }}</small></div></li>
+      {% else %}<li>No complaints. Nice work.</li>{% endfor %}</ul>
+  </section>
+</div>
+{% endblock %}

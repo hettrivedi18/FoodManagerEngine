@@ -1,0 +1,25 @@
+{% extends "app.html" %}
+{% block title %}Recipes & costs{% endblock %}
+{% block content %}
+<div class="stack">
+  <section class="panel" aria-labelledby="pies-h">
+    <div class="head"><div><h2 id="pies-h">What each pie costs</h2><p class="sub">Worked out from the recipe and your latest bill prices.</p></div></div>
+    <div class="scroll"><table class="data">
+      <tr><th scope="col">Pie</th><th scope="col">Cost</th><th scope="col">Price</th><th scope="col">Food cost</th><th scope="col"><span class="visually-hidden">Edit</span></th></tr>
+      {% for item, cost, percent in pies %}
+      <tr><th scope="row">{{ item.name }}</th><td>${{ cost }}</td><td>{{ item.price_cents | money }}</td><td>{{ percent }}%</td>
+        <td><a class="link" href="{{ url_for('pages.recipe', item_id=item.id) }}">Edit<span class="visually-hidden"> {{ item.name }}</span></a></td></tr>
+      {% endfor %}
+    </table></div>
+  </section>
+  <section class="panel" aria-labelledby="prices-h">
+    <div class="head"><div><h2 id="prices-h">Ingredient prices</h2><p class="sub">These change when you <a href="{{ url_for('pages.new_bill') }}">enter a bill</a>.</p></div></div>
+    <div class="scroll"><table class="data">
+      <tr><th scope="col">Ingredient</th><th scope="col">Pack</th><th scope="col">Price</th><th scope="col">Per unit</th></tr>
+      {% for item in ingredients %}
+      <tr><th scope="row">{{ item.name }}</th><td>{{ item.pack_label }}</td><td>{{ item.pack_price_cents | money }}</td><td>${{ "%.3f" | format(item.unit_cost) }} / {{ item.unit }}</td></tr>
+      {% endfor %}
+    </table></div>
+  </section>
+</div>
+{% endblock %}

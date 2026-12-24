@@ -33,8 +33,6 @@
 .goal .line1{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .goal .val{font:800 22px/1 var(--head)}
 .goal .tgt{color:var(--stone);font-size:14px}
-.status{font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border-radius:99px;padding:2px 9px}
-.hit{background:var(--mint);color:var(--basil-dark)} .miss{background:var(--tomato-soft);color:var(--tomato-ink)}
 .bar{height:8px;background:var(--flour);border-radius:99px;margin-top:8px;position:relative;overflow:visible}
 .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px}
 .bar .good{background:var(--basil)} .bar .bad{background:var(--tomato)}
@@ -62,12 +60,15 @@
 .flourbar i{position:absolute;inset:0 auto 0 0;background:var(--basil)}
 .flourbar em{position:absolute;inset:0 0 0 auto;background:repeating-linear-gradient(135deg,var(--tomato-soft) 0 6px,#f6d3ce 6px 12px)}
 .short{color:var(--tomato-ink);font-weight:700}
-.dough .act{margin-top:18px;align-self:flex-start}
+.grid .dough form{margin-top:18px}
+.stack > .dough > form{margin-top:18px}
 
 /* small tiles */
 .third{grid-column:span 4}
+.third .head{flex-wrap:nowrap}
 .big{font:800 34px/1 var(--head)}
 .cheese .big{color:var(--tomato)}
+.cheese .big.under{color:var(--basil)}
 .cheese .over{color:var(--stone)}
 .cheese > .sub,.deal > .sub{margin:0}
 .cheese .compare{display:grid;gap:10px;margin:14px 0}

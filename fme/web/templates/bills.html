@@ -1,0 +1,21 @@
+{% extends "app.html" %}
+{% block title %}Bills{% endblock %}
+{% block content %}
+<div class="stack">
+  <p><a class="act primary" href="{{ url_for('pages.new_bill') }}">Enter a bill</a></p>
+  <section class="panel" aria-labelledby="unpaid-h">
+    <div class="head"><h2 id="unpaid-h">To pay</h2></div>
+    <ul class="rows">{% for bill, state in unpaid %}
+      <li><div><b>{{ bill.supplier.name }} · {{ bill.total_cents | money }}</b><small>{{ bill.number or "No number" }}{% if bill.due_on %} · due {{ bill.due_on | day }}{% endif %}</small>
+          {% if state == "overdue" %}<span class="status miss">✗ Overdue</span>{% elif state == "due soon" %}<span class="status warn">! Due soon</span>{% endif %}</div>
+        <form method="post" action="{{ url_for('pages.pay_bill', bill_id=bill.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act">Mark paid<span class="visually-hidden"> {{ bill.number }}</span></button></form></li>
+      {% else %}<li>Nothing to pay.</li>{% endfor %}</ul>
+  </section>
+  <section class="panel" aria-labelledby="paid-h">
+    <div class="head"><h2 id="paid-h">Paid</h2></div>
+    <ul class="rows">{% for bill, _ in paid %}
+      <li><div><b>{{ bill.supplier.name }} · {{ bill.total_cents | money }}</b><small>{{ bill.number or "No number" }} · paid {{ bill.paid_on | day }}</small></div><span class="status hit">✓ Paid</span></li>
+      {% else %}<li>No paid bills yet.</li>{% endfor %}</ul>
+  </section>
+</div>
+{% endblock %}

@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from fme.models import User
 from fme.security import create_token, record_audit
-from fme.web import sample_data
+from fme.web import sample_data, today_data
 from fme.web.auth import full_url, role_required
 from fme.web.nav import SECTIONS
 
@@ -23,7 +23,8 @@ def home():
 @bp.get("/today")
 @role_required("manager")
 def today():
-    return render_template("today.html", **sample_data.today())
+    return render_template("today.html", **today_data.today(g.db), **sample_data.today(),
+                           dollars=today_data.whole_dollars)
 
 
 @bp.get("/my-shifts")

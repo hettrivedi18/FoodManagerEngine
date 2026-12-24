@@ -1,0 +1,39 @@
+{% extends "app.html" %}
+{% block title %}Order {{ order.id }}{% endblock %}
+{% block content %}
+<div class="stack">
+  <section class="panel" aria-labelledby="order-h">
+    <div class="head"><div><h2 id="order-h">{{ order.supplier.name }}</h2>
+      <p class="sub">{{ [order.supplier.phone, order.supplier.email] | select | join(" · ") }}{% if order.needed_on %} · needed {{ order.needed_on | day }}{% endif %}{% if order.received_on %} · received {{ order.received_on | day }}{% endif %}</p></div><a class="link" href="{{ url_for('pages.orders') }}">All orders</a></div>
+    {% include "_steps.html" %}
+    <ul class="rows">{% for line in order.lines %}
+      <li><div><b>{{ line.ingredient.name }}</b><small>{{ line.ingredient.pack_label if line.pack_size == line.ingredient.pack_size else (line.pack_size | qty) ~ " " ~ line.ingredient.unit ~ " pack" }} · {{ line.pack_price_cents | money }} each</small></div>
+        {% if order.status == "draft" %}
+        <form class="inline" method="post" action="{{ url_for('pages.order_line', order_id=order.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="ingredient_id" value="{{ line.ingredient_id }}">
+          <div><label for="packs-{{ line.id }}">Packs</label><input id="packs-{{ line.id }}" name="packs" value="{{ line.packs }}" inputmode="numeric" required></div><button class="act">Update</button></form>
+        {% elif order.status == "sent" %}
+        <div class="inline"><div><label for="arrived-{{ line.id }}">Arrived (of {{ line.packs }})</label><input form="advance" id="arrived-{{ line.id }}" name="arrived_{{ line.id }}" value="{{ line.packs }}" inputmode="numeric" required></div></div>
+        {% else %}<b>{% if order.status == "received" and line.packs_received != line.packs %}{{ line.packs_received }} of {{ line.packs }} packs arrived{% else %}{{ line.packs }} pack{{ "s" if line.packs != 1 }}{% endif %}</b>{% endif %}</li>
+      {% else %}<li>Nothing on this order yet.</li>{% endfor %}</ul>
+    <p class="total">Total <b>{{ total(order) | money }}</b></p>
+    {% if order.status == "draft" %}<p class="sub">Set packs to 0 to remove an item.</p>{% endif %}
+    <div class="buttons">
+      {% if order.status != "received" and order.lines %}{% set next = steps[steps.index(order.status) + 1] %}
+      <form id="advance" method="post" action="{{ url_for('pages.advance_order', order_id=order.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="to" value="{{ next }}">
+        <button class="act primary">{{ {"approved": "Approve order", "sent": "Mark as sent", "received": "Mark as received"}[next] }}</button></form>{% endif %}
+      {% if order.status == "draft" %}<form method="post" action="{{ url_for('pages.delete_order', order_id=order.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act danger">Delete draft</button></form>{% endif %}
+      {% if order.status == "received" %}<a class="act" href="{{ url_for('pages.new_bill', order=order.id) }}">Enter its bill</a>{% endif %}
+    </div>
+    {% if order.status == "approved" %}<p class="sub">The app doesn't contact the supplier. Call or email them, then mark it sent.</p>{% endif %}
+  </section>
+  {% if order.status == "draft" %}
+  <section class="panel" aria-labelledby="add-h">
+    <div class="head"><h2 id="add-h">Add an item</h2></div>
+    <form class="inline" method="post" action="{{ url_for('pages.order_line', order_id=order.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div><label for="ingredient_id">Item</label><select id="ingredient_id" name="ingredient_id">{% for item in ingredients %}<option value="{{ item.id }}">{{ item.name }} ({{ item.pack_label }})</option>{% endfor %}</select></div>
+      <div><label for="packs">Packs</label><input id="packs" name="packs" inputmode="numeric" required></div>
+      <button class="act primary">Add</button>
+    </form>
+  </section>{% endif %}
+</div>
+{% endblock %}

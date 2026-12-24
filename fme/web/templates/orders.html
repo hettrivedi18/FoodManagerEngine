@@ -1,0 +1,37 @@
+{% extends "app.html" %}
+{% block title %}Orders{% endblock %}
+{% block content %}
+<div class="stack">
+  <section class="panel" aria-labelledby="open-h">
+    <div class="head"><h2 id="open-h">Open orders</h2></div>
+    <ul class="rows">{% for order in current %}
+      <li><div><b>{{ order.supplier.name }}</b><small>{{ order.lines | length }} item{{ "s" if order.lines | length != 1 }} · {{ total(order) | money }}{% if order.needed_on %} · needed {{ order.needed_on | day }}{% endif %}</small>{% include "_steps.html" %}</div>
+        <a class="act" href="{{ url_for('pages.order', order_id=order.id) }}">Open<span class="visually-hidden"> order {{ order.id }}</span></a></li>
+      {% else %}<li>No open orders.</li>{% endfor %}</ul>
+  </section>
+  <section class="panel" aria-labelledby="new-h">
+    <div class="head"><h2 id="new-h">Start an order</h2></div>
+    <form class="inline" method="post" action="{{ url_for('pages.new_order') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div><label for="supplier_id">Supplier</label><select id="supplier_id" name="supplier_id" required>{% for supplier in suppliers %}<option value="{{ supplier.id }}">{{ supplier.name }}</option>{% endfor %}</select></div>
+      <div><label for="needed_on">Needed by (optional)</label><input id="needed_on" type="date" name="needed_on"></div>
+      <button class="act primary">Start order</button>
+    </form>
+  </section>
+  <section class="panel" aria-labelledby="past-h">
+    <div class="head"><h2 id="past-h">Received</h2></div>
+    <ul class="rows">{% for order in past %}
+      <li><div><b>{{ order.supplier.name }}</b><small>{{ order.received_on | day }} · {{ total(order) | money }}</small></div>
+        <a class="act" href="{{ url_for('pages.order', order_id=order.id) }}">Open<span class="visually-hidden"> order {{ order.id }}</span></a></li>
+      {% else %}<li>Nothing received yet.</li>{% endfor %}</ul>
+  </section>
+  <section class="panel" aria-labelledby="supplier-h">
+    <div class="head"><h2 id="supplier-h">Add a supplier</h2></div>
+    <form method="post" action="{{ url_for('pages.new_supplier') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="name">Name</label><input id="name" name="name" maxlength="120" required></div>
+      <div class="field"><label for="email">Email (optional)</label><input id="email" name="email" type="email" maxlength="254"></div>
+      <div class="field"><label for="phone">Phone (optional)</label><input id="phone" name="phone" type="tel" maxlength="40"></div>
+      <button class="act primary">Add supplier</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

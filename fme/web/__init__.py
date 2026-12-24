@@ -63,7 +63,7 @@ def load_config():
 
 
 def create_app():
-    from fme.web import auth, pages
+    from fme.web import auth, buying, feedback, forms, kitchen, pages  # noqa: F401 (some only add routes)
 
     app = Flask(__name__, static_folder=ROOT / "static", static_url_path="/static")
     auth.public(app.view_functions["static"])
@@ -75,6 +75,7 @@ def create_app():
     auth.init_app(app)
     app.register_blueprint(auth.bp)
     app.register_blueprint(pages.bp)
+    app.jinja_env.filters.update(forms.FILTERS)
 
     @app.context_processor
     def add_navigation():

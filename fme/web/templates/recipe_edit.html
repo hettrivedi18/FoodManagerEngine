@@ -1,0 +1,17 @@
+{% extends "app.html" %}
+{% block title %}{{ item.name }}{% endblock %}
+{% block content %}
+<div class="stack">
+  <section class="panel" aria-labelledby="edit-h">
+    <div class="head"><div><h2 id="edit-h">Recipe and price</h2><p class="sub">Now costs ${{ cost }}, {{ percent }}% of the menu price.</p></div><a class="link" href="{{ url_for('pages.recipes') }}">All recipes</a></div>
+    <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="price">Menu price ($)</label><input id="price" name="price" value="{{ request.form.get('price', '%.2f' | format(item.price_cents / 100)) }}" inputmode="decimal" required></div>
+      <div class="field"><label for="dough_ball_oz">Dough ball (oz), for every {{ item.recipe.size }} pie</label><input id="dough_ball_oz" name="dough_ball_oz" value="{{ request.form.get('dough_ball_oz', item.recipe.dough_ball_oz | qty(2)) }}" inputmode="decimal" required></div>
+      {% for line in lines %}{% set field = "portion_%d" % line.id %}
+      <div class="field"><label for="{{ field }}">{{ line.ingredient.name }} ({{ line.unit }})</label><input id="{{ field }}" name="{{ field }}" value="{{ request.form.get(field, line.portion | qty(2)) }}" inputmode="decimal" required></div>
+      {% endfor %}
+      <button class="act primary">Save</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

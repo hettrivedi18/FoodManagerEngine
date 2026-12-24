@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 
 from conftest import END_DATE
 from fme.db import admin_session, shop_session
+from fme.inventory import cheese_check
 from fme.models import DailySale, Deal, Event, Ingredient, MenuItem, Restaurant, StaffProfile, User
 from fme.seed import seed
 
@@ -68,6 +69,12 @@ def test_two_past_deals_lifted_sales(engine, pizzo):
         outside = [q for d, q in sales.items() if not deal.starts_on <= d <= deal.ends_on]
         assert len(during) == 4
         assert mean(during) > 1.3 * mean(outside)
+
+
+def test_used_18_lb_too_much_mozzarella(engine, pizzo):
+    with shop_session(engine, pizzo) as session:
+        check = cheese_check(session, END_DATE)
+    assert check.over == 18 and check.missing_days == []
 
 
 def test_reset_is_repeatable_and_leaves_other_shops_alone(engine, pizzo):

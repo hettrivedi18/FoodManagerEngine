@@ -1,0 +1,28 @@
+{% extends "app.html" %}
+{% block title %}Enter a bill{% endblock %}
+{% block content %}
+<div class="stack">
+  <section class="panel">
+    <form method="post" action="{{ url_for('pages.save_bill') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if values.order_id %}<input type="hidden" name="order_id" value="{{ values.order_id }}"><p class="message">For order {{ values.order_id }}. Check each price against the paper bill.</p>{% endif %}
+      <div class="field"><label for="supplier_id">Supplier</label><select id="supplier_id" name="supplier_id" required>{% for supplier in suppliers %}<option value="{{ supplier.id }}"{{ " selected" if values.supplier_id == supplier.id | string }}>{{ supplier.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="number">Bill number (optional)</label><input id="number" name="number" maxlength="60" value="{{ values.number }}"></div>
+      <div class="field"><label for="total">Total ($)</label><input id="total" name="total" inputmode="decimal" value="{{ values.total }}" required></div>
+      <div class="field"><label for="billed_on">Bill date</label><input id="billed_on" name="billed_on" type="date" max="{{ today }}" value="{{ values.billed_on or today }}" required></div>
+      <div class="field"><label for="due_on">Due (optional)</label><input id="due_on" name="due_on" type="date" value="{{ values.due_on }}"></div>
+      <h2>What's on it</h2>
+      <p class="sub">Fill in the items on the bill. Their prices update every recipe cost.</p>
+      <div class="scroll"><table class="data">
+        <tr><th scope="col">Item</th><th scope="col">Packs</th><th scope="col">$ per pack</th><th scope="col">Pack size</th></tr>
+        {% for item in ingredients %}
+        <tr><th scope="row">{{ item.name }}<small>was {{ item.pack_price_cents | money }}</small></th>
+          <td><input aria-label="{{ item.name }} packs" name="packs_{{ item.id }}" inputmode="numeric" value="{{ values['packs_%d' % item.id] }}"></td>
+          <td><input aria-label="{{ item.name }} price per pack" name="price_{{ item.id }}" inputmode="decimal" value="{{ values['price_%d' % item.id] }}"></td>
+          <td><input aria-label="{{ item.name }} pack size in {{ item.unit }}" name="size_{{ item.id }}" inputmode="decimal" value="{{ values['size_%d' % item.id] or item.pack_size | qty(2) }}"> {{ item.unit if item.unit != "each" else "ea" }}</td></tr>
+        {% endfor %}
+      </table></div>
+      <button class="act primary">Save bill</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,3 @@
+{# Where an order is. Needs `order` and `steps`. #}
+{% set at = steps.index(order.status) %}
+<ol class="steps">{% for step in steps %}<li class="{{ 'done' if loop.index0 <= at }}"{% if loop.index0 == at %} aria-current="step"{% endif %}>{{ "✓ " if loop.index0 <= at }}{{ step | capitalize }}</li>{% endfor %}</ol>

@@ -1,12 +1,16 @@
 import re
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from fme.db import admin_session, make_engine, shop_session
-from fme.models import Base, Restaurant, User, utcnow
+from fme.models import (
+    Base, Bill, BillLine, Complaint, DailySale, Deal, DoughBatch, Event, Goal, Ingredient,
+    InventoryCount, MenuItem, Order, OrderLine, Restaurant, User, utcnow,
+)
 from fme.security import find_user, set_password
 from fme.seed import seed
 from fme.web import create_app
@@ -116,3 +120,43 @@ def user(engine, email):
 def link_in(text, purpose):
     """The path of the link in an email or page."""
     return re.search(rf"https://shop\.example(/{purpose}/[\w-]+)", text).group(1)
+
+
+# ---------- Pizza core ----------
+
+TODAY = END_DATE + timedelta(days=1)  # Wednesday, Dec 23; dough made tonight is for Friday
+
+
+@pytest.fixture
+def nine_am(monkeypatch):
+    """It is 9:00 AM on TODAY in Buffalo."""
+    monkeypatch.setattr("fme.shop.utcnow", lambda: datetime(2026, 12, 23, 14, 0))
+
+
+@pytest.fixture
+def quiet(engine, pizzo):
+    """A session on Pizzo with its recipes and prices, but no sales, stock, orders or events yet."""
+    with shop_session(engine, pizzo) as session:
+        for model in (BillLine, Bill, OrderLine, Order, DailySale, InventoryCount, DoughBatch, Complaint, Goal,
+                      Event, Deal):
+            session.execute(delete(model))
+        session.commit()
+        yield session
+
+
+def named(session, model, name):
+    return session.scalar(select(model).where(model.name == name))
+
+
+def add_sales(session, day, **pies):
+    """add_sales(session, day, large_cheese=84)"""
+    session.add_all(
+        DailySale(menu_item_id=named(session, MenuItem, name.replace("_", " ").capitalize()).id,
+                  sold_on=day, quantity=quantity) for name, quantity in pies.items())
+    session.flush()
+
+
+def add_count(session, day, name, quantity):
+    session.add(InventoryCount(ingredient_id=named(session, Ingredient, name).id, counted_on=day,
+                               quantity=Decimal(str(quantity))))
+    session.flush()

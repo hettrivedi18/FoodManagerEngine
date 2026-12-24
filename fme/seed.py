@@ -6,16 +6,20 @@
 """
 import argparse
 import random
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from sqlalchemy import delete, select
 
+from fme.costing import CHEESE, FLOUR, FLOUR_SHARE, YEAST
 from fme.db import admin_session, make_engine, shop_session
+from fme.inventory import find_ingredient, packs_to_order, recipe_use
 from fme.models import (
-    Base, DailySale, Deal, Event, Ingredient, MenuItem, PriceHistory, Recipe,
-    RecipeLine, Restaurant, RestaurantSettings, ShopOwned, StaffProfile, User,
+    Base, Bill, BillLine, Complaint, DailySale, Deal, DoughBatch, Event, Goal, Ingredient,
+    InventoryCount, MenuItem, Order, OrderLine, PriceHistory, Recipe, RecipeLine, Restaurant,
+    RestaurantSettings, ShopOwned, StaffProfile, Supplier, User,
 )
+from fme.shop import to_utc
 
 SLUG = "pizzo"
 SEED = 42
@@ -23,9 +27,6 @@ HISTORY_DAYS = 120
 # The last 120 days may not include a Super Bowl, so the two weeks around the
 # most recent one are always added.
 SUPER_BOWL_BLOCK = (date(2026, 2, 2), date(2026, 2, 15))
-
-# A dough ball is 60% flour by weight; the rest is mostly water.
-FLOUR_SHARE = Decimal("0.60")
 
 # Placeholder: Erie County, NY rate. Left unconfirmed so the manager must check it.
 PLACEHOLDER_TAX_RATE = Decimal("0.0875")
@@ -40,12 +41,12 @@ STAFF = [  # name, job, hourly wage in cents
 ]
 
 INGREDIENTS = [  # name, unit, pack label, pack size, pack price in cents
-    ("High-gluten flour", "lb", "50 lb bag", "50", 2400),
+    (FLOUR, "lb", "50 lb bag", "50", 2400),
     ("Pizza sauce", "oz", "#10 can (105 oz)", "105", 700),
-    ("Mozzarella", "lb", "4 x 5 lb bags", "20", 5200),
+    (CHEESE, "lb", "4 x 5 lb bags", "20", 5200),
     ("Pepperoni", "lb", "25 lb case", "25", 9500),
     ("Chicken wings", "lb", "40 lb case", "40", 11200),
-    ("Yeast, oil, salt", "each", "per dough ball", "1", 5),
+    (YEAST, "each", "per dough ball", "1", 5),
     ("Large box", "each", "50 bundle", "50", 2750),
     ("Medium box", "each", "50 bundle", "50", 2000),
 ]
@@ -87,6 +88,21 @@ DEALS = [  # title, pie, quantity, price in cents, weekday, first and last day b
     ("Medium Monday: 2 medium cheese for $22", "Medium cheese", 2, 2200, 0, 90, 63, 1.8),
     ("Tuesday large cheese for $14.99", "Large cheese", 1, 1499, 1, 48, 21, 1.5),
 ]
+
+# Counted after closing on the last day of sales. Mozzarella is worked out in _fill_kitchen.
+COUNTS = [(FLOUR, 61), ("Pizza sauce", 2600), ("Pepperoni", 50), ("Chicken wings", 40),
+          ("Large box", 420), ("Medium box", 210)]
+CHEESE_OVER_LB = 18  # used beyond the recipes in the last 7 days
+
+COMPLAINTS = [  # days before the end date, time, kind, channel, note
+    (0, time(20, 40), "cold", "delivery_app", "Large pepperoni arrived cold."),
+    (1, time(21, 15), "cold", "delivery_app", None),
+    (3, time(20, 10), "cold", "delivery_app", "Driver had four stops."),
+    (3, time(18, 30), "wrong_order", "phone", "Got cheese, ordered pepperoni."),
+]
+
+GOALS = [("sales", "day", "2000"), ("food_cost_pct", "day", "26"),
+         ("labor_cost_pct", "week", "28"), ("waste", "week", "50")]
 
 
 def sales_dates(end_date):
@@ -151,11 +167,11 @@ def _fill(session, end_date):
         recipe = Recipe(name=name, size=size, dough_ball_oz=Decimal(dough))
         save(recipe)
         portions = [
-            ("High-gluten flour", dough * FLOUR_SHARE, "oz"),
+            (FLOUR, dough * FLOUR_SHARE, "oz"),
             ("Pizza sauce", Decimal(sauce), "oz"),
-            ("Mozzarella", Decimal(cheese), "oz"),
+            (CHEESE, Decimal(cheese), "oz"),
             ("Pepperoni", Decimal(pepperoni), "oz"),
-            ("Yeast, oil, salt", Decimal(1), "each"),
+            (YEAST, Decimal(1), "each"),
             (f"{size.capitalize()} box", Decimal(1), "each"),
         ]
         save(*(
@@ -179,6 +195,71 @@ def _fill(session, end_date):
         )
         for title, pie, quantity, price, weekday, first, last, _ in DEALS
     ))
+
+    _fill_kitchen(session, end_date, stock, save)
+
+
+def _fill_kitchen(session, end_date, stock, save):
+    """Stock, dough, orders, bills, complaints and goals, as the shop closed on `end_date`."""
+    def ago(days):
+        return end_date - timedelta(days=days)
+
+    maria = session.scalar(select(User.id).where(User.role == "manager"))
+    dairy = Supplier(name="Lakeside Foods", email="orders@lakeside.example", phone="555-0101")
+    dry = Supplier(name="Queen City Supply", email="orders@queencity.example", phone="555-0102")
+    save(dairy, dry)
+
+    def order(supplier, status, lines, received_on=None):
+        row = Order(supplier_id=supplier.id, status=status, received_on=received_on)
+        save(row)
+        save(*(OrderLine(
+            order_id=row.id, ingredient_id=stock[name].id, packs=packs, pack_size=stock[name].pack_size,
+            packs_received=packs if status == "received" else None, pack_price_cents=stock[name].pack_price_cents,
+        ) for name, packs in lines))
+        return row
+
+    def bill(supplier, for_order, number, lines, billed_on, due_on, paid_on=None):
+        row = Bill(supplier_id=supplier.id, order_id=for_order.id, number=number, billed_on=billed_on,
+                   due_on=due_on, paid_on=paid_on,
+                   total_cents=sum(stock[name].pack_price_cents * packs for name, packs in lines))
+        save(row)
+        save(*(BillLine(bill_id=row.id, ingredient_id=stock[name].id, packs=packs, pack_size=stock[name].pack_size,
+                        pack_price_cents=stock[name].pack_price_cents) for name, packs in lines))
+
+    # Enough mozzarella arrives to end the week with 120 to 140 lb and exactly CHEESE_OVER_LB unaccounted for.
+    opening = Decimal(100)
+    used = recipe_use(session, find_ingredient(session, CHEESE), ago(7), end_date) + CHEESE_OVER_LB
+    pack = stock[CHEESE].pack_size
+    packs = packs_to_order(used + 120, opening, pack)
+    save(InventoryCount(ingredient_id=stock[CHEESE].id, counted_on=ago(7), quantity=opening))
+    save(InventoryCount(ingredient_id=stock[CHEESE].id, counted_on=end_date,
+                        quantity=opening + packs * pack - used))
+    save(*(InventoryCount(ingredient_id=stock[name].id, counted_on=end_date, quantity=Decimal(quantity))
+           for name, quantity in COUNTS))
+
+    first = [(CHEESE, packs // 2), ("Pepperoni", 2)]
+    second = [(CHEESE, packs - packs // 2)]
+    flour = [(FLOUR, 9), ("Pizza sauce", 30), ("Large box", 8), ("Medium box", 4)]
+    bill(dairy, order(dairy, "received", first, ago(5)), "LF-2041", first, ago(5), ago(-9), ago(2))
+    bill(dairy, order(dairy, "received", second, ago(2)), "LF-2055", second, ago(2), ago(-12))
+    bill(dry, order(dry, "received", flour, ago(6)), "QC-778", flour, ago(6), ago(-4))
+    order(dairy, "draft", [("Pepperoni", 1)])
+
+    # Dough is made 2 days ahead. Older batches are used up, apart from 12 balls on their last day.
+    for days in range(6, -1, -1):
+        for size in ("large", "medium"):
+            usual = sum(pie[-1] for pie in PIES if pie[1] == size)
+            balls = round(usual * WEEKDAY_FACTOR[(ago(days) + timedelta(days=2)).weekday()])
+            batch = DoughBatch(made_on=ago(days), size=size, balls=balls,
+                               balls_left=balls if days < 2 else 12 if (days, size) == (2, "large") else 0)
+            if (days, size) == (4, "medium"):
+                batch.balls_tossed, batch.tossed_on = 9, end_date
+            save(batch)
+
+    save(*(Complaint(user_id=maria, kind=kind, channel=channel, note=note,
+                     happened_at=to_utc(session, datetime.combine(ago(days), at)))
+           for days, at, kind, channel, note in COMPLAINTS))
+    save(*(Goal(metric=metric, period=period, target=Decimal(target)) for metric, period, target in GOALS))
 
 
 def seed(engine, end_date=None, reset=False):

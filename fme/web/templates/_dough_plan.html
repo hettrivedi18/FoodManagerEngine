@@ -1,0 +1,24 @@
+{# Balls to make and the flour for them. Needs `plan`, a DoughPlan. Used by Today and Dough plan. #}
+{% if plan.balls.large or plan.balls.medium %}
+<div class="balls">
+  {% for size in ("large", "medium") %}
+  <div class="ball"><span class="num">{{ plan.to_make[size] }}</span><small>{{ size }} balls{% if plan.weights[size] %} ({{ plan.weights[size] | qty }} oz){% endif %}</small>
+    {% if plan.made[size] %}<small>{{ plan.made[size] }} of {{ plan.balls[size] }} already made</small>{% endif %}</div>
+  {% endfor %}
+</div>
+{% if plan.missing %}<p class="sub">Not included, too few sales so far: {{ plan.missing | join(", ") }}.</p>{% endif %}
+<div class="flour">
+  {% if plan.flour_have is none %}<b>Flour: need {{ plan.need_lb }} lb.</b> <a href="{{ url_for('pages.inventory') }}">Count your flour</a> to see if you have enough.
+  {% else %}
+  <b>Flour: need {{ plan.need_lb }} lb, have {{ plan.have_lb }} lb</b>
+  {% if plan.short_lb %}
+  {% set percent = 100 * plan.have_lb // plan.need_lb %}
+  <div class="flourbar" role="img" aria-label="{{ plan.have_lb }} of {{ plan.need_lb }} pounds of flour on hand"><i style="width:{{ percent }}%"></i><em style="width:{{ 100 - percent }}%"></em></div>
+  <span class="short">{{ plan.short_lb }} lb short</span>{% if not plan.packs %}, but enough is on the way{% endif %}
+  {% else %}<p class="sub">✓ You have enough.</p>{% endif %}
+  {% endif %}
+</div>
+{% if plan.packs %}{% set ingredient_id, packs = plan.flour.id, plan.packs %}{% include "_add_to_order.html" %}{% endif %}
+{% else %}
+<p class="sub">Not enough sales yet to plan. It needs pies sold on the last 4 {{ plan.for_day.strftime("%A") }}s without an event. <a href="{{ url_for('pages.inventory') }}">Enter pies sold</a>.</p>
+{% endif %}

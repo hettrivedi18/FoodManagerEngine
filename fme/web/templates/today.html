@@ -5,14 +5,14 @@
 <div class="top">
   <div>
     <p class="date">{{ date }}</p>
-    <h1>Good morning, {{ current_user.name.split()[0] }}</h1>
+    <h1>Good {{ greeting }}, {{ current_user.name.split()[0] }}</h1>
   </div>
   <form class="ask" role="search">
     <input aria-label="Ask Sous (coming soon)" placeholder="Ask Sous: coming soon" disabled>
     <button disabled>Ask</button>
   </form>
 </div>
-<p class="sample"><b>Sample data.</b> These numbers are made up until your shop's real data is connected.</p>
+<p class="sample"><b>Sample data</b> is still used for Working now, Deal live and the Requests badge. Everything else is from your shop's records.</p>
 {% endblock %}
 {% block content %}
 {% set tone_icons = {
@@ -42,35 +42,38 @@
       </svg>
       <div>
         <h2 id="brief-h">Morning Brief</h2>
-        <p>Sous checked everything at {{ brief.time }} · {{ brief["items"] | length }} things need you</p>
+        <p>{% if brief %}{{ brief | length }} thing{{ "s need" if brief | length > 1 else " needs" }} you right now{% else %}Nothing needs you right now{% endif %}</p>
       </div>
     </div>
     <ul class="items">
-      {% for item in brief["items"] %}
+      {% for item in brief %}
       <li><span class="dot d-{{ item.tone }}"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">{{ tone_icons[item.tone] | safe }}</svg></span>
         <span><b>{{ item.title }}</b> {{ item.text }}</span>
-        <a class="act{{ ' primary' if item.primary }}" href="{{ url_for('pages.' ~ item.section) }}">{{ item.action }}</a></li>
+        {% if item.add %}{% set ingredient_id, packs = item.add %}{% include "_add_to_order.html" %}
+        {% else %}<a class="act" href="{{ url_for('pages.' ~ item.section) }}">{{ item.action }}</a>{% endif %}</li>
       {% endfor %}
     </ul>
   </section>
 
   <section class="panel goals" aria-labelledby="goals-h">
-    <div class="head"><div><h2 id="goals-h">Yesterday vs. goals</h2><p class="sub">{{ goals.date }}</p></div></div>
-    {% for goal in goals["items"] %}
+    <div class="head"><div><h2 id="goals-h">Yesterday vs. goals</h2><p class="sub">{{ yesterday }}</p></div><a class="link" href="{{ url_for('pages.goals') }}">Edit goals</a></div>
+    {% for goal in goals %}
     <div class="goal">
-      <div class="line1"><span>{{ goal.name }}</span>
-        {% if goal.hit %}<span class="status hit">✓ Hit</span>{% else %}<span class="status miss">✗ {{ goal.miss }}</span>{% endif %}</div>
-      <div class="line1"><span class="val">{{ goal.value }}</span><span class="tgt">goal {{ goal.goal }}</span></div>
-      <div class="bar"><i class="{{ 'good' if goal.hit else 'bad' }}" style="width:{{ goal.fill }}%"></i><span class="mark" style="left:{{ goal.mark }}%"></span></div>
+      <div class="line1"><span>{{ goal.name }}{% if goal.period != "yesterday" %} <small>({{ goal.period }})</small>{% endif %}</span>
+        {% if goal.hit %}<span class="status hit">✓ Hit</span>{% elif goal.hit is false %}<span class="status miss">✗ {{ goal.miss }}</span>{% endif %}</div>
+      {% if goal.why %}<div class="line1"><span class="tgt">{{ goal.why }}</span><span class="tgt">goal {{ goal.goal }}</span></div>
+      {% else %}<div class="line1"><span class="val">{{ goal.value }}</span><span class="tgt">goal {{ goal.goal }}</span></div>
+      <div class="bar"><i class="{{ 'good' if goal.hit else 'bad' }}" style="width:{{ goal.fill }}%"></i><span class="mark" style="left:{{ goal.mark }}%"></span></div>{% endif %}
     </div>
+    {% else %}<p class="sub">No goals yet. Set targets for sales, food cost and waste.</p>
     {% endfor %}
   </section>
 
   {% set sold_days = sales.days | rejectattr("forecast") | list | length %}
-  {% set coming_days = sales.days | selectattr("forecast") | list | length - 1 %}
   <section class="panel sales" aria-labelledby="sales-h">
     <div class="head"><div><h2 id="sales-h">Pies sold and what's coming</h2>
-      <p class="sub">Last <span class="wide-only">{{ sold_days }}</span><span class="phone-only">4</span> days, plus Sous's forecast for today and the next {{ coming_days }}</p></div></div>
+      <p class="sub">Last <span class="wide-only">{{ sold_days }}</span><span class="phone-only">{{ [sold_days, 4] | min }}</span> days with sales, plus what to expect</p></div></div>
+    {% if sales.days %}
     <div class="legend"><span><i class="sw sold"></i>Sold</span><span><i class="sw forecast"></i>Forecast</span></div>
     <svg class="chart" id="chart" role="img" aria-label="Bar chart of pies sold per day, then the forecast. The table after it has the numbers."></svg>
     <script type="application/json" id="chart-data">{{ sales.days | tojson }}</script>
@@ -81,36 +84,24 @@
       <tr><th scope="row">{{ day.day }}{% if day.tag %} ({{ day.tag }}){% endif %}</th><td>{{ day.pies }}</td><td>{{ "Forecast" if day.forecast else "Sold" }}</td></tr>
       {% endfor %}
     </table></div>
-    <p class="takeaway"><b>{{ sales.headline }}</b> {{ sales.why }}</p>
+    {% if sales.best %}<p class="takeaway"><b>{{ sales.best.strftime("%A") }} looks like your biggest day:</b> about {{ sales.best_pies }} pies, the average of your last 4 usual {{ sales.best.strftime("%A") }}s.
+      {% if sales.events %}Not counted yet: {{ sales.events | join(", ") }}.{% endif %}</p>
+    {% else %}<p class="takeaway">Not enough sales yet for a forecast. It needs 4 of each weekday.</p>{% endif %}
+    {% else %}<p class="sub">No sales yet. <a href="{{ url_for('pages.inventory') }}">Enter pies sold</a>.</p>{% endif %}
   </section>
 
-  {% set flour_percent = (100 * dough.flour_have / dough.flour_need) | round | int %}
   <section class="panel dough" aria-labelledby="dough-h">
-    <div class="head"><div><h2 id="dough-h">Tonight's dough</h2><p class="sub">Cold-ferments for {{ dough.for_day }}</p></div></div>
-    <div class="balls">
-      <div class="ball"><span class="num">{{ dough.large }}</span><small>large balls (22 oz)</small></div>
-      <div class="ball"><span class="num">{{ dough.medium }}</span><small>medium balls (13 oz)</small></div>
-    </div>
-    <div class="flour">
-      <b>Flour: need {{ dough.flour_need }} lb, have {{ dough.flour_have }} lb</b>
-      <div class="flourbar" role="img" aria-label="{{ dough.flour_have }} of {{ dough.flour_need }} pounds of flour on hand"><i style="width:{{ flour_percent }}%"></i><em style="width:{{ 100 - flour_percent }}%"></em></div>
-      <span class="short">{{ dough.flour_need - dough.flour_have }} lb short</span>
-    </div>
-    <a class="act primary" href="{{ url_for('pages.orders') }}">{{ dough.order }}</a>
+    <div class="head"><div><h2 id="dough-h">Tonight's dough</h2><p class="sub">Cold-ferments for {{ dough.for_day.strftime("%A") }}</p></div><a class="link" href="{{ url_for('pages.dough') }}">Dough plan</a></div>
+    {% set plan = dough %}{% include "_dough_plan.html" %}
   </section>
 
   <section class="panel third cheese" aria-labelledby="cheese-h">
-    <div class="head"><div><h2 id="cheese-h">Cheese check</h2><p class="sub">This week, mozzarella</p></div></div>
-    <span class="big">+{{ cheese.used_lb - cheese.recipe_lb }} lb</span> <span class="over">over recipe · about {{ cheese.cost }}</span>
-    <div class="compare">
-      <div class="cmp"><span>Recipes</span><span class="track"><i class="recipe" style="width:{{ (100 * cheese.recipe_lb / cheese.used_lb) | round | int }}%"></i></span><span>{{ cheese.recipe_lb }} lb</span></div>
-      <div class="cmp"><span>Used</span><span class="track"><i class="used" style="width:100%"></i></span><span>{{ cheese.used_lb }} lb</span></div>
-    </div>
-    <p class="sub">{{ cheese.tip }}</p>
+    <div class="head"><div><h2 id="cheese-h">Cheese check</h2>{% if cheese %}<p class="sub">Mozzarella, {{ cheese.start | day }} to {{ cheese.end | day }}</p>{% endif %}</div><a class="link" href="{{ url_for('pages.inventory') }}">Inventory</a></div>
+    {% include "_cheese.html" %}
   </section>
 
   <section class="panel third" aria-labelledby="crew-h">
-    <div class="head"><div><h2 id="crew-h">Working now</h2><p class="sub">{{ crew | length }} on shift</p></div><a class="link" href="{{ url_for('pages.schedule') }}">Schedule</a></div>
+    <div class="head"><div><h2 id="crew-h">Working now <span class="pill">Sample</span></h2><p class="sub">{{ crew | length }} on shift</p></div><a class="link" href="{{ url_for('pages.schedule') }}">Schedule</a></div>
     <ul class="people">
       {% for person in crew %}
       <li><span class="avatar {{ loop.cycle('basil', 'lake', 'saffron', 'stone') }}" aria-hidden="true">{{ person.name[:2] | upper }}</span><div><b>{{ person.name }}</b><small>{{ person.job }}</small></div><span class="time">{{ person.time }}</span></li>
@@ -119,11 +110,11 @@
   </section>
 
   <section class="panel third deal" aria-labelledby="deal-h">
-    <div class="head"><div><h2 id="deal-h">Deal live</h2><p class="sub ends">Ends {{ deal.ends }}</p></div><span class="pill">On your website</span></div>
+    <div class="head"><div><h2 id="deal-h">Deal live <span class="pill">Sample</span></h2><p class="sub ends">Ends {{ deal.ends }}</p></div><span class="pill">On your website</span></div>
     <span class="big">{{ deal.title }}</span>
     <p class="sold-line">Sold <b>{{ deal.sold }}</b> this week · food cost <b>{{ deal.food_cost }}</b></p>
     <p class="sub">{{ deal.note }}</p>
   </section>
 </div>
-<script src="{{ url_for('static', filename='js/today.js') }}"></script>
+{% if sales.days %}<script src="{{ url_for('static', filename='js/today.js') }}"></script>{% endif %}
 {% endblock %}

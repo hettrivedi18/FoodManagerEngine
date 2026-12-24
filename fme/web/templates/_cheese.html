@@ -1,0 +1,16 @@
+{# Recipes vs. used. Needs `cheese`, a CheeseCheck or None. Used by Today and Inventory. #}
+{% if cheese %}
+{% set over = cheese.over | round(1) %}
+{% set most = [cheese.recipe, cheese.used, 1] | max %}
+{% if over > 0 %}<span class="big">+{{ cheese.over | qty }} lb</span> <span class="over">over recipe · about {{ dollars(cheese.cost) }}</span>
+{% elif over < 0 %}<span class="big under">−{{ (-cheese.over) | qty }} lb</span> <span class="over">under recipe</span>
+{% else %}<span class="big under">0 lb</span> <span class="over">right on recipe</span>{% endif %}
+<div class="compare">
+  <div class="cmp"><span>Recipes</span><span class="track"><i class="recipe" style="width:{{ (100 * cheese.recipe / most) | int }}%"></i></span><span>{{ cheese.recipe | qty(0) }} lb</span></div>
+  <div class="cmp"><span>Used</span><span class="track"><i class="used" style="width:{{ [0, (100 * cheese.used / most) | int] | max }}%"></i></span><span>{{ cheese.used | qty(0) }} lb</span></div>
+</div>
+{% if cheese.missing_days %}<p class="sub"><b>Incomplete:</b> no pies sold entered for {% for day in cheese.missing_days %}{{ day | day }}{{ "; " if not loop.last }}{% endfor %}.</p>
+{% elif over > 0 %}<p class="sub">Check portion scales on the line.</p>
+{% elif over < 0 %}<p class="sub">Light portions, a missed delivery or a wrong count can cause this.</p>{% endif %}
+{% else %}<p class="sub">Count mozzarella twice, about a week apart, to compare what you used with your recipes. <a href="{{ url_for('pages.inventory') }}">Enter a count</a>.</p>
+{% endif %}
