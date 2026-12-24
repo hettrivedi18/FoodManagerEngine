@@ -25,7 +25,9 @@ from fme.web.today_data import whole_dollars
 def dough_page(**_):
     today = shop_today(g.db)
     batches = [(batch, dough_rules.freshness(batch, today)) for batch in dough_rules.open_batches(g.db)]
-    return render_template("dough.html", plan=dough_rules.dough_plan(g.db, today), batches=batches, sizes=SIZES,
+    plan = dough_rules.dough_plan(g.db, today)
+    return render_template("dough.html", plan=plan, batches=batches,
+                           sizes=[size for size in SIZES if size in plan.weights],
                            learning=learning(g.db, today), needed_weeks=LEARNING_WEEKS, runs=latest_runs(g.db),
                            methods=METHOD_LABELS)
 

@@ -158,6 +158,12 @@ def add_sales(session, day, **pies):
     session.flush()
 
 
+def two_sizes(balls):
+    """{size: count} for the sizes Pizzo makes. The others must be 0."""
+    assert not any(count for size, count in balls.items() if size not in ("large", "medium"))
+    return {size: balls[size] for size in ("large", "medium")}
+
+
 def add_count(session, day, name, quantity):
     session.add(InventoryCount(ingredient_id=named(session, Ingredient, name).id, counted_on=day,
                                quantity=Decimal(str(quantity))))

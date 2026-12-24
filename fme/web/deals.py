@@ -58,7 +58,7 @@ def deal_form(deal_id=None):
         values.update({name: request.form.get(name, "") for name in values})
         counts = {item.id: request.form.get(f"pies_{item.id}", "") for item in menu()}
         weekdays = {day for day in range(7) if f"weekday_{day}" in request.form}
-    return render_template("deal_edit.html", deal=deal, values=values, counts=counts, chosen=weekdays, menu=menu(),
+    return render_template("deal_edit.html", deal=deal, values=values, counts=counts, chosen=weekdays, menu=menu(), today=today,
                            weekdays=WEEKDAYS)
 
 

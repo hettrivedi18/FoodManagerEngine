@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 import fme.forecast as model
-from conftest import MANAGER, TODAY, add_sales, named
+from conftest import MANAGER, TODAY, add_sales, named, two_sizes
 from fme.events import add_event, close_day
 from fme.forecast import compare, fit, forecast, latest_runs, learning, retrain
 from fme.models import Deal, MenuItem
@@ -39,7 +39,7 @@ def test_under_6_weeks_it_averages_the_weekday(quiet):
         add_sales(quiet, FRIDAY - timedelta(weeks=weeks, days=1), large_cheese=7)
     result = on(quiet, FRIDAY)
     assert result.pies == {cheese(quiet): Decimal(84)}
-    assert result.sizes == {"large": 84, "medium": 0}
+    assert two_sizes(result.sizes) == {"large": 84, "medium": 0}
     assert result.missing == ["Large pepperoni", "Medium cheese", "Medium pepperoni"]
 
 

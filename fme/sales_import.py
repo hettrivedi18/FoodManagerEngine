@@ -23,7 +23,8 @@ MAX_NAMES = 200     # different items in one file
 MAX_PIES = 10_000   # of one pie in a day
 COLUMNS = ("date", "item", "size", "quantity")
 SIZE_WORDS = {"large": {"l", "lg", "lrg", "large", "16", "16in", "16inch"},
-              "medium": {"m", "md", "med", "medium", "12", "12in", "12inch"}}
+              "medium": {"m", "md", "med", "medium", "12", "12in", "12inch"},
+              "small": {"s", "sm", "sml", "small"}, "xl": {"xl", "xlarge"}, "xxl": {"xxl", "2xl", "xxlarge"}}
 EXTRA_WORDS = {"pizza", "pizzas", "pie", "pies"}
 
 
@@ -75,7 +76,7 @@ def _quantity(text):
 
 def read(text, today):
     """A Sheet. Raises Problem when it isn't a sales file at all."""
-    sheet, lines = Sheet(), csv.reader(io.StringIO(text, newline=""))
+    sheet, lines, newest = Sheet(), csv.reader(io.StringIO(text, newline="")), today - timedelta(days=1)
     try:
         header = [name.strip().lower() for name in next(lines, [])]
         missing = [name for name in COLUMNS if name not in header]
@@ -90,9 +91,9 @@ def read(text, today):
             when, count = _day(day), _quantity(quantity)
             wrong = None
             if when is None:
-                wrong = f'"{day[:40]}" isn\'t a date. Use 2026-12-01 or 12/1/2026.'
+                wrong = f'"{day[:40]}" isn\'t a date. Use {newest} or {newest.month}/{newest.day}/{newest.year}.'
             elif when >= today:
-                wrong = f"{show_day(when)}, {when.year} isn't in the past."
+                wrong = f"{show_day(when)}, {when.year} isn't in the past. Sales can go up to yesterday, {show_day(newest)}, {newest.year}."
             elif when.year < 2000:
                 wrong = f"{when.year} is too long ago."
             elif not item:

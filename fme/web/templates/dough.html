@@ -15,7 +15,7 @@
   <section class="panel" aria-labelledby="made-h">
     <div class="head"><h2 id="made-h">Record dough made today</h2></div>
     <form class="inline" method="post" action="{{ url_for('pages.dough_made') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div><label for="size">Size</label><select id="size" name="size">{% for size in sizes %}<option value="{{ size }}">{{ size | capitalize }}</option>{% endfor %}</select></div>
+      <div><label for="size">Size</label><select id="size" name="size">{% for size in sizes %}<option value="{{ size }}">{{ (size | size)[0] | upper }}{{ (size | size)[1:] }}</option>{% endfor %}</select></div>
       <div><label for="balls">Balls</label><input id="balls" name="balls" inputmode="numeric" required></div>
       <button class="act primary">Save</button>
     </form>
@@ -24,7 +24,7 @@
     <div class="head"><div><h2 id="cooler-h">In the cooler</h2><p class="sub">Dough is good for 3 days. Use the oldest first.</p></div></div>
     <ul class="rows">
       {% for batch, state in batches %}
-      <li><div><b>{{ batch.balls_left }} {{ batch.size }}</b><small>Made {{ batch.made_on | day }}</small>
+      <li><div><b>{{ batch.balls_left }} {{ batch.size | size }}</b><small>Made {{ batch.made_on | day }}</small>
           {% if state == "old" %}<span class="status miss">✗ Past 3 days</span>{% elif state == "today" %}<span class="status warn">! Use today</span>{% endif %}</div>
         <div class="buttons">
           <form class="inline" method="post" action="{{ url_for('pages.dough_left', batch_id=batch.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

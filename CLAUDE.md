@@ -27,7 +27,10 @@ python -m fme.set_password maria@pizzo.example       # set a manager's password;
 flask --app fme.web run -p 5001                      # v2 web app at http://127.0.0.1:5001
 python -m fme.scheduler                              # nightly retrain and 9 AM Morning Check; run one copy
 MCP_SHOP_SLUG=pizzo python server.py                 # lets get_morning_brief read that shop from pizzo.db
-alembic revision --autogenerate --rev-id 0009 -m "what changed"   # after editing fme/models.py; review the result
+alembic revision --autogenerate --rev-id 0010 -m "what changed"   # after editing fme/models.py; review the result
+
+python scripts/make_pizzaplace_csv.py                # outside sales for the test shop; needs demo/requirements.txt
+python -m scripts.make_test_kitchen                  # create Pizzo Test Kitchen; --reset replaces only its data
 
 python demo/record.py                                # rebuild the demo video; setup is at the top of the file
 
@@ -60,12 +63,13 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 - **New tables** inherit `ShopOwned` and list their foreign keys in `links`, which adds `restaurant_id` to each key so rows can't point at another shop. `settings` is the only shared table and holds global rules such as NY labor law; per-shop values (tax rate, time zone, wage region) go in `restaurant_settings`. Only `admin_session` or a migration can write to `settings`. A tax rate with no `sales_tax_confirmed_at` is a placeholder.
 - **Relationships are view-only.** Set the `*_id` columns yourself, and flush a parent before adding its children. `Deal.items` is JSON, so the database doesn't check its menu item ids.
 - **Money (`fme/costing.py`):** integer cents in the database, `Decimal` in calculations, never floats. Round only the final total, half-up. Work from pack price ÷ pack size, not a rounded unit cost: a rounded sauce price makes a medium pepperoni $2.57 instead of $2.56.
+- **Sizes** are `SIZES` in `models.py`, in display order, and a database check. Show only the sizes a shop has recipes for (`ball_weights()`), and write them with `show_size()` or the `size` filter.
 - **Flour is 60% of a dough ball's weight** (`FLOUR_SHARE`). The cost table in `V2_PLAN.md` depends on it.
 
 ### Pizza core (Phase D)
 
 - **Logic lives in `fme/`** (`forecast`, `dough`, `inventory`, `orders`, `bills`, `complaints`, `goals`), takes a session and `today`, and never commits. Views in `fme/web/` (`kitchen.py`, `buying.py`, `feedback.py`) read the form, call it and commit.
-- **Dates:** get today from `shop_today()` in `fme/shop.py`, which uses the shop's time zone, not `date.today()`. Compare stored times with `now_utc(session)` from the same file, never `utcnow()`: the demo shop's clock is fixed (`restaurant_settings.demo_now`). Complaint and shift times are stored in UTC.
+- **Dates:** get today from `shop_today()` in `fme/shop.py`, which uses the shop's time zone, not `date.today()`. Compare stored times with `now_utc(session)` from the same file, never `utcnow()`: the demo shop's clock is fixed (`restaurant_settings.demo_now`). `tests/test_dates.py` fails on any new use of the real clock. Complaint and shift times are stored in UTC.
 - **Mistakes a user can fix** raise `Problem`; `@forms.or_show(page)` rolls back and shows the page again with a 400.
 - **Counts are taken after closing**, so a count includes that day's sales and deliveries. On hand = last count + received - expected use since: flour from dough made, everything else from pies sold.
 - **Orders** only move one step at a time through `advance()`. Deliveries come from received orders (`packs_received`), never from bills.
@@ -115,6 +119,12 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 - **CSV upload (`sales_import.py`):** all or nothing. `preview()` holds every rule and `save()` runs it again. A changed item match shows a new preview before saving. The file's text is deleted from `sales_uploads` on save; the matching is kept for the next file.
 - **A pie missing from a day with other sales** is saved as 0, but never over a saved number. A day with no sales is left out, not saved as 0.
 - **Closed holidays:** `closed_holidays_through` is how far the shop's answer reaches. The question returns 30 days before that. Reopened days stay open.
+
+### Test shop (`scripts/`)
+
+- **Pizzo Test Kitchen** is a second shop in the same database, on the real date, for trying uploads with data we didn't make. Its recipes and costs are placeholders.
+- **The CSV** is great_tables' `pizzaplace` moved forward 11 years. Its makers call it synthetic, so never present it as a real shop's sales.
+- **Its 91 pies are the speed test.** The first forecast page after a start takes about 20 seconds and later ones 2 to 3; the caches in `forecast.py` are sized for it.
 
 ### Demo video (`demo/`)
 

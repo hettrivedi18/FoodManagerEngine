@@ -1,10 +1,10 @@
 {# Balls to make and the flour for them. Needs `plan`, a DoughPlan. Used by Today and Dough plan. #}
 {% if plan.closed %}
 <p class="sub">No dough to make tonight: {{ plan.closed }}.</p>
-{% elif plan.balls.large or plan.balls.medium %}
+{% elif plan.balls.values() | sum %}
 <div class="balls">
-  {% for size in ("large", "medium") %}
-  <div class="ball"><span class="num">{{ plan.to_make[size] }}</span><small>{{ size }} balls{% if plan.weights[size] %} ({{ plan.weights[size] | qty }} oz){% endif %}</small>
+  {% for size in plan.balls if size in plan.weights %}
+  <div class="ball"><span class="num">{{ plan.to_make[size] }}</span><small>{{ size | size }} balls ({{ plan.weights[size] | qty }} oz)</small>
     {% if plan.made[size] %}<small>{{ plan.made[size] }} of {{ plan.balls[size] }} already made</small>{% endif %}</div>
   {% endfor %}
 </div>

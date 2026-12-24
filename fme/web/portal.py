@@ -102,7 +102,7 @@ def my_requests_page(profile, **_):
                         .order_by(Request.id.desc()).limit(30)).all()
     names = {person.id: user.name for person, user in people(g.db) if user.role == "staff"}
     return render_template(
-        "my_requests.html", mine=mine, asked=request_rules.asked_of(g.db, profile), names=names,
+        "my_requests.html", mine=mine, today=shop_today(g.db), furthest=shop_today(g.db) + request_rules.FURTHEST_OFF, asked=request_rules.asked_of(g.db, profile), names=names,
         coworkers={key: name for key, name in names.items() if key != profile.id},
         shifts=[(shift.id, describe(g.db, shift)) for shift in coming_shifts(profile) if shift.starts_at > now_utc(g.db)],
         sick_minutes=sick_balance(g.db, profile, now_utc(g.db)), summary=lambda ask: request_rules.summary(g.db, ask),

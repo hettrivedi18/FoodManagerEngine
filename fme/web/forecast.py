@@ -21,6 +21,7 @@ def show(template, today, **values):
     asking = ask_about_holidays(g.db, today)
     return render_template(
         template, today=today, last=today + timedelta(days=outlook.DAYS_AHEAD),
+        allowed_days=outlook.allowed_days(today),
         learning=learning(g.db, today), needed_weeks=LEARNING_WEEKS, dollars=whole_dollars,
         holidays=holiday_choices(today) if asking else {},
         already_closed=closed_between(g.db, today, today + timedelta(days=366)) if asking else {}, **values)
@@ -39,7 +40,7 @@ def day_page(**_):
             flash(str(problem), "error")
             day, status = tomorrow, 400
         except ValueError:
-            flash("Choose a day.", "error")
+            flash(outlook.allowed_days(today), "error")
             day, status = tomorrow, 400
     return show("forecast_day.html", today, found=outlook.day_outlook(g.db, day, today), staffing_set=bool(rules(g.db)),
                 accuracy=outlook.accuracy(g.db, today), before=day - timedelta(days=1),
@@ -81,7 +82,7 @@ def save_holidays():
 def upload_page(**_):
     today = shop_today(g.db)
     return show("forecast_upload.html", today, trained=outlook.trained_on(g.db, today),
-                max_mb=sales_import.MAX_FILE_MB)
+                max_mb=sales_import.MAX_FILE_MB, example=today - timedelta(days=1))
 
 
 @bp.get("/forecast/upload")

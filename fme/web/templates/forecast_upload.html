@@ -14,10 +14,10 @@
   </section>
   <section class="panel" aria-labelledby="format-h">
     <h2 id="format-h">What the file looks like</h2>
-    <p class="sub">One line per day and pie. Dates can also be written 12/1/2026. Uploading the same days again replaces their numbers.</p>
+    <p class="sub">One line per day and pie. Dates can also be written {{ example.month }}/{{ example.day }}/{{ example.year }}, and must be before today. Uploading the same days again replaces their numbers.</p>
     <pre class="snippet">date,item,size,quantity
-2026-12-01,Cheese,Large,34
-2026-12-01,Pepperoni,Medium,18</pre>
+{{ example }},Cheese,Large,34
+{{ example }},Pepperoni,Medium,18</pre>
   </section>
 </div>
 {% endblock %}

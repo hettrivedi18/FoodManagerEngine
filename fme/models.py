@@ -56,7 +56,7 @@ def one_of(column, *values):
 
 
 JOBS = ("dough_maker", "pizza_maker", "oven", "cashier", "driver", "dishwasher")
-SIZES = ("large", "medium")
+SIZES = ("xxl", "xl", "large", "medium", "small")  # in the order pages list them
 COMPLAINT_KINDS = ("late", "cold", "wrong_order", "quality", "staff")
 CHANNELS = ("phone", "in_person", "delivery_app", "review")
 FORECAST_METHODS = ("weekday", "linear", "boosting")

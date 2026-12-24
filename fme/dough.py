@@ -136,7 +136,7 @@ def open_batches(session):
 
 def log_batch(session, today, size, balls):
     if size not in SIZES:
-        raise Problem("Choose large or medium.")
+        raise Problem("Choose a size.")
     if not 0 < balls <= 5000:
         raise Problem("Enter how many dough balls you made.")
     if size not in ball_weights(session):

@@ -9,8 +9,10 @@
     <div class="head"><h2 id="day-h">{{ found.day.strftime("%A") }}, {{ found.day.strftime("%b") }} {{ found.day.day }}</h2>
       <div class="buttons step">{% if before >= today %}<a class="act" href="{{ url_for('pages.forecast', day=before) }}">← {{ before.strftime("%a") }}</a>{% endif %}
         {% if after <= last %}<a class="act" href="{{ url_for('pages.forecast', day=after) }}">{{ after.strftime("%a") }} →</a>{% endif %}</div></div>
-    <form class="inline" method="get" action="{{ url_for('pages.forecast') }}">
-      <div><label for="day">Another day</label><input id="day" name="day" type="date" value="{{ found.day }}" min="{{ today }}" max="{{ last }}" required></div><button class="act">Show</button></form>
+    {# novalidate, because the browser's own message doesn't give the range #}
+    <form class="inline" method="get" action="{{ url_for('pages.forecast') }}" novalidate>
+      <div><label for="day">Another day</label><input id="day" name="day" type="date" value="{{ found.day }}" min="{{ today }}" max="{{ last }}" aria-describedby="day-range" required></div><button class="act">Show</button></form>
+    <p class="sub" id="day-range">{{ allowed_days }}</p>
     {% if expected.closed %}<p class="big-note">Closed: {{ expected.closed }}. No pies and no dough needed.</p>
     {% elif not expected.pies %}<p class="big-note">Not enough sales yet for a {{ found.day.strftime("%A") }}. <a href="{{ url_for('pages.sales_upload') }}">Upload past sales</a> to start.</p>
     {% else %}
@@ -30,13 +32,13 @@
     <h2 id="pies-h">By pie</h2>
     <div class="scroll"><table class="data"><tr><th scope="col">Pie</th><th scope="col">Pies</th></tr>
       {% for item, count in found.items %}<tr><th scope="row">{{ item.name }}</th><td>{{ count }}</td></tr>{% endfor %}
-      {% for size, count in expected.sizes.items() if count %}<tr class="sum"><th scope="row">All {{ size }}</th><td>{{ count }}</td></tr>{% endfor %}</table></div>
+      {% for size, count in expected.sizes.items() if count %}<tr class="sum"><th scope="row">All {{ size | size }}</th><td>{{ count }}</td></tr>{% endfor %}</table></div>
     <p class="sub">Each size is rounded up once, so it can differ by a pie or two from its rows.</p>
     {% if expected.missing %}<p class="sub">Not included, too few sales so far: {{ expected.missing | join(", ") }}.</p>{% endif %}
   </section>
   <section class="panel" aria-labelledby="kitchen-h">
     <h2 id="kitchen-h">What the kitchen needs</h2>
-    <p class="dough-line"><b>{{ expected.sizes.large }} large + {{ expected.sizes.medium }} medium dough balls.</b>
+    <p class="dough-line"><b>{% for size, count in expected.sizes.items() if size in found.weights %}{{ " + " if not loop.first }}{{ count }} {{ size | size }}{% endfor %} dough balls.</b>
       {% if not found.night %}The shop is closed on every night this dough could be made.
       {% elif found.night < today %}Made {{ found.night | day }}.
       {% elif found.night == today %}Make them tonight.

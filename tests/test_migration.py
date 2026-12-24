@@ -43,3 +43,17 @@ def test_migration_matches_models(tmp_path):
 
     command.downgrade(config, "base")
     assert set(inspect(migrated).get_table_names()) == {"alembic_version"}
+
+
+def test_changing_the_sizes_keeps_every_recipe_and_what_points_at_it(engine, pizzo):
+    def rows():
+        with engine.connect() as connection:
+            assert not connection.exec_driver_sql("PRAGMA foreign_key_check").all()
+            return [connection.exec_driver_sql(f"SELECT * FROM {table} ORDER BY id").all()
+                    for table in ("recipes", "recipe_lines", "menu_items", "dough_batches", "daily_sales")]
+    config, before = Config(CONFIG), rows()
+    command.stamp(config, "head")
+    command.downgrade(config, "0008")
+    assert rows() == before
+    command.upgrade(config, "head")
+    assert rows() == before

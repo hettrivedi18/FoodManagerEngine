@@ -23,10 +23,14 @@ RANGE_COVERS = Decimal("0.8")  # of the last 4 weeks' days
 MIN_TESTED = 7  # days, before a range means anything
 
 
+def allowed_days(today):
+    return (f"You can forecast up to {DAYS_AHEAD} days ahead: "
+            f"{show_day(today)} – {show_day(today + timedelta(days=DAYS_AHEAD))}.")
+
+
 def check_day(day, today):
-    last = today + timedelta(days=DAYS_AHEAD)
-    if not today <= day <= last:
-        raise Problem(f"Choose a day from {show_day(today)} to {show_day(last)}.")
+    if not today <= day <= today + timedelta(days=DAYS_AHEAD):
+        raise Problem(allowed_days(today))
 
 
 def trained_on(session, today):
@@ -101,6 +105,7 @@ class Day:
     items: list = field(default_factory=list)   # [(menu item, whole pies)]
     night: object = None      # when its dough is made
     flour_lb: int = 0
+    weights: dict = field(default_factory=dict)  # ounces per dough ball, for the sizes the shop makes
     needs: dict = field(default_factory=dict)   # {ingredient: amount}
     staff: list = field(default_factory=list)   # [Suggestion]
 
@@ -121,7 +126,8 @@ def day_outlook(session, day, today):
     if expected.pies:
         found.items = [(item, int(round_half_up(pies, 0))) for item, pies in expected.pies.items()]
         found.night = night_for(day, history.closed)
-        found.flour_lb = round_up(flour_needed(expected.sizes, ball_weights(session)))
+        found.weights = ball_weights(session)
+        found.flour_lb = round_up(flour_needed(expected.sizes, found.weights))
         found.needs = {ingredient: amount for ingredient, amount in pie_needs(session, [expected]).items() if amount}
         found.staff = staffing.suggestions(session, [day], today).get(day, (None, []))[1]
     return found

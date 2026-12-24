@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 
 import fme.forecast as model
-from conftest import TODAY, add_count, add_sales, add_shift, named
+from conftest import TODAY, add_count, add_sales, add_shift, named, two_sizes
 from fme.costing import FLOUR, YEAST
 from fme.dough import dough_plan
 from fme.events import close_day
@@ -41,7 +41,7 @@ def every_day(session, days, pies=lambda day: 10 * (day.weekday() + 1)):
 def test_a_known_day(quiet):
     saturdays(quiet)
     found = day_outlook(quiet, SATURDAY, TODAY)
-    assert found.expected.total == 120 and found.expected.sizes == {"large": 90, "medium": 30}
+    assert found.expected.total == 120 and two_sizes(found.expected.sizes) == {"large": 90, "medium": 30}
     assert [(item.name, pies) for item, pies in found.items] == [
         ("Large cheese", 40), ("Large pepperoni", 50), ("Medium cheese", 10), ("Medium pepperoni", 20)]
     assert found.money.sales == Decimal("2168.80")  # 40 x 17.99 + 50 x 19.99 + 10 x 13.99 + 20 x 15.49
@@ -95,7 +95,7 @@ def test_today_to_14_days_ahead(days, fine):
     if fine:
         check_day(ago(-days), TODAY)
     else:
-        with pytest.raises(Problem, match="Wed, Dec 23 to Wed, Jan 6"):
+        with pytest.raises(Problem, match="up to 14 days ahead: Wed, Dec 23 – Wed, Jan 6"):
             check_day(ago(-days), TODAY)
 
 

@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from conftest import TODAY, add_count, add_sales
+from conftest import TODAY, add_count, add_sales, two_sizes
 from fme.dough import days_covered, dough_plan, flour_needed, freshness, log_batch, set_left, toss
 from fme.events import close_day
 from fme.inventory import find_ingredient, on_hand, packs_to_order
@@ -35,7 +35,7 @@ def test_the_plans_example(quiet):
     add_count(quiet, TODAY - timedelta(days=1), "High-gluten flour", 61)
     plan = dough_plan(quiet, TODAY)
     assert plan.for_day == TODAY + timedelta(days=2)
-    assert plan.to_make == {"large": 84, "medium": 40}
+    assert two_sizes(plan.to_make) == {"large": 84, "medium": 40}
     assert (plan.need_lb, plan.have_lb, plan.short_lb, plan.packs) == (89, 61, 28, 1)
 
 
@@ -44,7 +44,7 @@ def test_dough_already_made_tonight_leaves_the_rest(quiet):
     add_count(quiet, TODAY - timedelta(days=1), "High-gluten flour", 100)
     log_batch(quiet, TODAY, "large", 84)  # takes 69.3 lb of flour
     plan = dough_plan(quiet, TODAY)
-    assert plan.to_make == {"large": 0, "medium": 40}
+    assert two_sizes(plan.to_make) == {"large": 0, "medium": 40}
     assert plan.flour_need == Decimal("19.5")
     assert on_hand(quiet, find_ingredient(quiet, "High-gluten flour"), TODAY).quantity == Decimal("30.7")
     assert (plan.short_lb, plan.packs) == (0, 0)
@@ -95,7 +95,7 @@ def test_no_dough_plan_for_christmas(quiet):
     close_day(quiet, FRIDAY, "Christmas Day")
     plan = dough_plan(quiet, WEDNESDAY)
     assert plan.closed == "closed Friday (Christmas Day)"
-    assert plan.to_make == {"large": 0, "medium": 0} and plan.packs == 0
+    assert two_sizes(plan.to_make) == {"large": 0, "medium": 0} and plan.packs == 0
 
 
 def test_christmas_eve_makes_two_days_of_dough(quiet):

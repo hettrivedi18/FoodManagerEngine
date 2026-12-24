@@ -72,6 +72,11 @@ def show_day(value):
     return f"{value:%a, %b} {value.day}"
 
 
+def show_size(size):
+    """xl -> XL, large -> large"""
+    return size.upper() if size.startswith("x") else size
+
+
 def find_shop(engine, slug):
     """A shop's id and name from its public address, or None. Reads nothing else."""
     with admin_session(engine) as session:

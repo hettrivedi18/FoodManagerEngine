@@ -12,3 +12,5 @@ __pycache__/
 # demo video: downloaded voices and working files
 demo/voices/
 demo/build/
+# made by scripts/make_pizzaplace_csv.py
+data/test/

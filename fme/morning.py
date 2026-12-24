@@ -21,7 +21,7 @@ from fme.models import (
 from fme.notifications import notify
 from fme.requests import waiting_count
 from fme.schedule import JOB_LABELS, covers, describe, monday_of, week_shifts, week_view
-from fme.shop import now_utc, show_day, show_quantity, shop_today, to_utc
+from fme.shop import now_utc, show_day, show_quantity, show_size, shop_today, to_utc
 from fme.staffing import suggestions
 
 LOOK_AHEAD = 4   # days of events to mention
@@ -102,7 +102,7 @@ def old_dough(session, today):
 def tonights_dough(plan):
     if plan.closed:
         yield line("dough", "lake", "No dough to make tonight.", f"You're {plan.closed}.", "See dough plan", "dough")
-    make = " + ".join(f"{count} {size}" for size, count in plan.to_make.items() if count)
+    make = " + ".join(f"{count} {show_size(size)}" for size, count in plan.to_make.items() if count)
     if make:
         yield line("dough", "basil", f"Make {make} dough balls tonight", f"for {plan.day_names}.",
                    "See dough plan", "dough")

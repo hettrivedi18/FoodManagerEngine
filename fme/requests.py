@@ -13,6 +13,7 @@ from fme.shop import Problem
 LABELS = {"sick": "Sick call", "time_off": "Time off", "swap": "Swap", "pay_advance": "Pay advance",
           "pickup": "Open shift"}
 MAX_ADVANCE_CENTS = 200_000
+FURTHEST_OFF = timedelta(days=366)
 
 
 def _add(session, profile, kind, details, **values):
@@ -44,7 +45,7 @@ def call_in_sick(session, profile, shift, details, now):
 def ask_time_off(session, profile, first, last, details, today):
     if first < today or last < first:
         raise Problem("Choose a first day from today on, and a last day that isn't before it.")
-    if last > today + timedelta(days=366):
+    if last > today + FURTHEST_OFF:
         raise Problem("Choose days within the next year.")
     return _add(session, profile, "time_off", details, starts_on=first, ends_on=last)
 

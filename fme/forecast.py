@@ -22,6 +22,7 @@ from fme.costing import round_half_up
 from fme.deals import deals_by_day
 from fme.events import closed_between, events_between
 from fme.models import SIZES, DailySale, ForecastRun, MenuItem
+from fme.shop import show_size
 
 LEARNING_WEEKS = 6
 TEST_DAYS = 28
@@ -69,7 +70,7 @@ def _table(method, rows):
     return [[row[0] == day for day in range(7)] + list(row[1:]) for row in rows]
 
 
-@lru_cache(maxsize=1024)  # checking a shop's last 7 days alone takes about 100
+@lru_cache(maxsize=1024)
 def fit(method, rows, quantities):
     model = LinearRegression() if method == "linear" else \
         GradientBoostingRegressor(n_estimators=150, max_depth=2, learning_rate=0.1, random_state=0)
@@ -80,7 +81,19 @@ def predict(model, method, row):
     return Decimal(str(round(max(0.0, float(model.predict(_table(method, [row]))[0])), 2)))
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=8192)  # a page that checks the last 7 days asks for 8 or more per pie, and a menu can have 90 pies
+def predict_once(method, rows, quantities, row):
+    """One prediction from a model that learned from `rows`. Kept longer than the model, which is much bigger."""
+    return predict(fit(method, rows, quantities), method, row)
+
+
+@lru_cache(maxsize=4096)
+def shared(row):
+    """The same object for equal rows, so the caches above don't each keep their own copy."""
+    return row
+
+
+@lru_cache(maxsize=2048)
 def compare(rows, quantities, first_test):
     """{method: average pies a day it was off by}. Learns from rows before `first_test`, tested on the rest."""
     found = {}
@@ -171,7 +184,7 @@ class ItemHistory:
         """`without` holds event groups, or "deal", to leave out."""
         groups = self.history.groups_on(day) - set(without)
         deal = "deal" not in without and bool(self.history.item_deals(self.menu_item, day))
-        return (day.weekday(), *(group in groups for group in self.groups), deal)
+        return shared((day.weekday(), *(group in groups for group in self.groups), deal))
 
     def _training(self):
         return tuple(self.row(day) for day in self.days), tuple(self.sold[day] for day in self.days)
@@ -214,7 +227,7 @@ class ItemHistory:
         if self.method == "weekday":
             pies = self.usual(day.weekday())
         else:
-            pies = predict(fit(self.method, *self._training()), self.method, self.row(day, without))
+            pies = predict_once(self.method, *self._training(), self.row(day, without))
         if pies and "deal" not in without and not self.knows_deals and self.history.item_deals(self.menu_item, day):
             pies *= self.history.lift() or 1
         return pies
@@ -254,9 +267,9 @@ def _change(result, without):
     if before == after:
         return None
     changes = {size: int(round_half_up((after[size] / before[size] - 1) * 100, 0)) for size in SIZES if before[size]}
-    if len(changes) == len(SIZES) and len(set(changes.values())) == 1:
-        changes = {"": changes[SIZES[0]]}
-    return ", ".join(f"{change:+d}%{' ' if size else ''}{size} pies" for size, change in changes.items()
+    if len(changes) > 1 and len(set(changes.values())) == 1:
+        changes = {"": next(iter(changes.values()))}
+    return ", ".join(f"{change:+d}%{' ' if size else ''}{show_size(size)} pies" for size, change in changes.items()
                      if abs(change) >= WORTH_SAYING)
 
 

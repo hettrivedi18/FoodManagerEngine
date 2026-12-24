@@ -79,10 +79,11 @@ def _filter_by_restaurant(state):
 
 @event.listens_for(ShopSession, "before_flush")
 def _check_writes(session, _context, _instances):
-    for row in [*session.new, *session.dirty, *session.deleted]:
+    new = session.new  # looked up once: SQLAlchemy builds the set again on every use, slow for a big upload
+    for row in [*new, *session.dirty, *session.deleted]:
         if not isinstance(row, ShopOwned):
             raise ScopeError("A shop session can't change shared tables")
-        if row in session.new:
+        if row in new:
             if row.restaurant_id is None:
                 row.restaurant_id = session.restaurant_id
         elif inspect(row).attrs.restaurant_id.history.has_changes():

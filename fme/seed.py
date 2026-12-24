@@ -171,7 +171,8 @@ def pies_sold(day, pie, size, usual, end_date, demo=False):
     return max(0, round(usual * factor * noise))
 
 
-def _clear(session):
+def clear(session):
+    """Delete everything this session's shop has."""
     models = {m.local_table: m.class_ for m in Base.registry.mappers}
     for table in reversed(Base.metadata.sorted_tables):
         if issubclass(models[table], ShopOwned):
@@ -391,7 +392,7 @@ def seed(engine, end_date=None, reset=False, demo=False):
                 admin.flush()
             shop_id = shop.id
             with shop_session(connection, shop_id) as session:
-                _clear(session)
+                clear(session)
                 _fill(session, end_date, demo)
                 if demo:
                     retrain(session, DEMO_NOW.date())

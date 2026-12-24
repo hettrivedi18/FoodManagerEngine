@@ -7,7 +7,7 @@ from functools import wraps
 from flask import abort, flash, g, request
 
 from fme.costing import round_half_up
-from fme.shop import Problem, show_clock, show_day, show_hours, show_quantity
+from fme.shop import Problem, show_clock, show_day, show_hours, show_quantity, show_size
 
 
 def text(name, limit=200):
@@ -122,4 +122,5 @@ def show_dollars(value):
 
 
 FILTERS = {"dollars2": show_dollars, "money": show_money, "qty": show_quantity, "day": show_day, "moment": show_time,
-           "clock": show_clock, "hours": show_hours}
+           "clock": show_clock, "hours": show_hours,
+           "size": show_size}
