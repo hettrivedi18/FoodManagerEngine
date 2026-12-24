@@ -127,6 +127,7 @@ No real payroll or tax filing in v2.
 - **Hours** come from the published schedule (no time clock); the manager can record "sent home early." A manager with no hourly wage is salaried.
 - **Swaps** give a shift to a coworker: they agree first, then the manager approves.
 - **Requests:** a sick call-out marks the shift "needs cover" and suggests available staff who won't go into overtime.
+- **Open shifts:** staff ask to pick one up, and the manager approves (built in Phase H).
 
 ### New York rules (stored as settings with effective dates; the app warns, the manager decides)
 *"Guidance, not legal advice. Check NY DOL for current rules."*
@@ -200,7 +201,7 @@ Every table except `settings` has `restaurant_id`.
 | **E. Staff** | Staff portal, schedule builder (weekly grid), requests, NY rule warnings | One test per NY rule |
 | **F. Forecast + deals + Morning Check** | Events, gradient boosting vs. baseline (MAE, time split), "why" text, deals with profit check, public feed, 9 AM Morning Brief | MAE table in README; deals.json shows live deals only |
 | **G. Forecast tab** | Sales history upload, day forecast, week forecast, accuracy (details below) | Known history gives a known day and week forecast; staff get 403 on Forecast |
-| **H. Demo** | README with screenshots, 60-second video | A stranger runs it in 5 minutes |
+| **H. Pick-up + demo** | Open-shift pick-up, narrated demo video, README, decision log, GitHub Actions (details below) | Pick-up tests pass; `python demo/record.py` rebuilds a video of up to 2 minutes; pytest passes on GitHub; a stranger runs the app in 5 minutes |
 
 ### Phase F: details (built)
 - **Deal prices:** once deals exist, sales and food cost use the actual deal price for deal orders, not the full menu price. Test with *"2 large pepperoni for $30"*: sales $30.00, food cost 27.1%.
@@ -237,6 +238,41 @@ New sidebar section "Forecast" (manager only), with three views:
 
 **Tests:** known history gives a known day and week forecast, ingredient math from forecast matches recipe cards, cold start path, accuracy calculation, CSV validation, holidays picked in setup become closed days, staff get 403 on Forecast.
 
+### Phase H: Open-shift pick-up and demo
+There is no separate tester phase. The AI tester agent is a future project (see "Later").
+
+**1. Open-shift pick-up** (first; missed in Phase E)
+- Staff see open shifts that match their jobs and availability, and ask to pick one up. The manager approves or denies.
+- **"Also works" jobs** on staff profiles, set by the manager. Sam (dough) also works oven.
+- Blocked, both when they ask and on approval: over 40 hours, minors' limits, approved time off, or another shift at that time. The manager can still assign anyone by hand, with warnings.
+- Approving it assigns the shift, settles the sick call and closes other requests for that shift.
+- Staff never see who called out or why.
+
+**2. Automated demo video** (`demo/record.py`, Playwright, on data from `python -m fme.seed --demo`)
+- **Maria's morning:** login (Sous animation), Morning Brief, cheese check (*"+18 lb over recipe, about $47"*), approve an order, dough plan, Bills game forecast.
+- **Deal launch:** create *"2 large pepperoni for $30"*, profit check, go live, and it appears through the embed.
+- **Dee's sick call**, on a phone-size screen: Sam picks up the open shift, Maria approves.
+- **Forecast tab:** upload history, then the day and week forecast.
+- Steady pace with short pauses, a caption for each step, and the Pizzo + Food Manager Engine badges at the start and end.
+- ffmpeg stitches it into one MP4 of up to 2 minutes. One command re-records it.
+
+**3. README**
+- What it is, the problem for pizza shops, screenshots, the MAE table (labeled as synthetic data), how to run it in 5 minutes, and an architecture diagram.
+
+**4. `DECISIONS.md`**
+- A log of every key design choice, each with the reason and the rejected alternative: Decimal money and rounding, restaurant scoping, 404 vs 403, report-only automation, password reset without account enumeration, scheduled vs clocked hours, cold start, baseline vs boosting, deal pricing, closed days.
+
+**5. GitHub Actions**
+- Run pytest on every push, with a status badge in the README.
+
+**6. AI narration, synced automatically**
+- `demo/script.md` has one short narration line per step; the same lines become the captions.
+- Piper TTS (offline, free) generates each line's audio. The first run downloads an English voice. If Piper isn't installed, macOS `say` is used.
+- The recorder measures each clip and holds that step on screen for the clip's length plus a short pause, so voice and video stay in sync.
+- ffmpeg merges video, narration and captions into `demo/pizzo-demo.mp4` (up to 2 minutes).
+- One command rebuilds everything: `python demo/record.py`.
+- The README and the video description say the narration is an AI voice generated from the script.
+
 ---
 
 ## Who we're up against (and how we win)
@@ -270,15 +306,8 @@ Goal: everything Kronos-style tools make slow becomes instant.
 
 ---
 
-## 30-second demo
-1. Open the app: Pizzo logo, bright login.
-2. Manager logs in → Today opens with the **9 AM Morning Brief**: *"Bills game Sunday: +40% large pies. Make 84 large dough balls tonight."*
-3. Cheese check: *"18 lb over recipe this week (~$47)."*
-4. Create "2 large pepperoni for $30" → profit check shows 27.1% → publish → it appears on a sample website.
-5. Staff phone: call in sick → manager gets a request with two suggested covers who won't hit overtime.
-
 ## Later (not v2)
-Other restaurant types, real payroll, POS integrations (Toast, Square, Slice), weather input, SMS, multiple locations, dark mode, React.
+AI tester agent, other restaurant types, real payroll, POS integrations (Toast, Square, Slice), weather input, SMS, multiple locations, dark mode, React.
 
 ---
 
