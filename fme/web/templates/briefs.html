@@ -1,0 +1,8 @@
+{% extends "app.html" %}
+{% block title %}Past briefs{% endblock %}
+{% block content %}
+<div class="stack"><section class="panel">
+  <ul class="rows">{% for brief in briefs %}<li><b><a href="{{ url_for('pages.brief', brief_id=brief.id) }}">{{ brief.brief_date | day }}</a></b><small>{{ brief.lines | length }} things to know</small></li>
+    {% else %}<li>No briefs yet. The Morning Check saves one every day.</li>{% endfor %}</ul>
+</section></div>
+{% endblock %}

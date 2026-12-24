@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from fme import requests as request_rules
 from fme import schedule as shifts
 from fme import staff as staff_rules
+from fme import staffing
 from fme.models import Document, Request, Shift, StaffProfile, User
 from fme.notifications import unread
 from fme.ny_rules import NOTE, Rules, below_minimum
@@ -30,7 +31,7 @@ def allow_uploads():
 def badges():
     """What's waiting, by section name."""
     if current_user.role == "manager":
-        return {"requests": request_rules.waiting_count(g.db)}
+        return {"requests": request_rules.waiting_count(g.db), "alerts": unread(g.db, current_user.id)}
     profile = staff_rules.profile_of(g.db, current_user.id)
     return {"notifications": unread(g.db, current_user.id),
             "my_requests": len(request_rules.asked_of(g.db, profile)) if profile else 0}
@@ -107,7 +108,7 @@ def member_page(user_id, **_):
         minimum=Rules(g.db).minimum_wage(shop_today(g.db)), weekdays=WEEKDAYS,
         availability=staff_rules.availability(g.db, profile) if profile else {},
         documents=staff_rules.documents(g.db, profile) if profile else [],
-        sick_minutes=sick_balance(g.db, profile, now_utc()) if profile else 0,
+        sick_minutes=sick_balance(g.db, profile, now_utc(g.db)) if profile else 0,
         sick_paid=sick_is_paid(g.db, Rules(g.db), shop_today(g.db)), max_mb=staff_rules.MAX_FILE_MB)
 
 
@@ -215,7 +216,7 @@ def schedule_page(**_):
     picked = request.args.get("day", "")
     if picked not in [day.isoformat() for day in view.days]:
         picked = (today if today in view.days else monday).isoformat()
-    return render_template("schedule.html", week=view, jobs=shifts.JOB_LABELS, job=job, cell=cell, today=today,
+    return render_template("schedule.html", staffing=staffing.suggestions(g.db, view.days, today), week=view, jobs=shifts.JOB_LABELS, job=job, cell=cell, today=today,
                            picked=date.fromisoformat(picked), before=monday - timedelta(days=7),
                            after=monday + timedelta(days=7), note=NOTE)
 
@@ -226,12 +227,34 @@ def schedule():
     return schedule_page()
 
 
+def staffing_page(**_):
+    return render_template("staffing.html", jobs=shifts.JOB_LABELS, rules=staffing.rules(g.db))
+
+
+@bp.get("/schedule/staffing")
+@role_required("manager")
+def staffing_rules():
+    return staffing_page()
+
+
+@bp.post("/schedule/staffing")
+@role_required("manager")
+@forms.or_show(staffing_page)
+def save_staffing_rules():
+    for job, label in shifts.JOB_LABELS.items():
+        staffing.set_rule(g.db, job, forms.whole(f"minimum_{job}", f"{label} minimum", required=False),
+                          forms.whole(f"pies_{job}", f"{label} pies per person", required=False))
+    g.db.commit()
+    flash("Saved. The schedule suggests extra people from these numbers.")
+    return redirect(url_for("pages.schedule"))
+
+
 @bp.post("/schedule/publish")
 @role_required("manager")
 @forms.or_show(schedule_page)
 def publish_schedule():
     monday = week_of(request.form.get("week"))
-    shifts.publish(g.db, monday, current_user.id, now_utc())
+    shifts.publish(g.db, monday, current_user.id, now_utc(g.db))
     g.db.commit()
     flash("Schedule published. Staff can see it now.")
     return redirect(url_for("pages.schedule", week=monday))
@@ -255,7 +278,7 @@ def shift_page(shift_id=None):
                   "break_minutes": shift.break_minutes}
     else:
         person = g.db.get(StaffProfile, request.args.get("staff", type=int) or 0)
-        values = {"staff_profile_id": person.id if person else "", "job": person.job if person else "",
+        values = {"staff_profile_id": person.id if person else "", "job": person.job if person else request.args.get("job", ""),
                   "day": request.args.get("day", ""), "starts": "", "ends": "", "break_minutes": 0}
     values.update({name: request.form[name] for name in values if name in request.form})
     gone = g.db.get(StaffProfile, shift.called_out_id) if shift and shift.called_out_id else None
@@ -267,7 +290,7 @@ def shift_page(shift_id=None):
         "shift_edit.html", shift=shift, shown=cell(shift) if shift else None, values=values, people=people,
         jobs=shifts.JOB_LABELS, called_out=gone, note=NOTE,
         covers=shifts.covers(g.db, shift) if shift and shift.staff_profile_id is None else [],
-        started=shift is not None and shift.starts_at <= now_utc() and shift.schedule.status == "published")
+        started=shift is not None and shift.starts_at <= now_utc(g.db) and shift.schedule.status == "published")
 
 
 def save_shift_form(shift):
@@ -277,7 +300,7 @@ def save_shift_form(shift):
     return shifts.save_shift(
         g.db, shift, profile, request.form.get("job"), forms.day("day", "a day"),
         forms.clock("starts", "a start time"), forms.clock("ends", "an end time"),
-        forms.whole("break_minutes", "break minutes", required=False) or 0, current_user.id, now_utc())
+        forms.whole("break_minutes", "break minutes", required=False) or 0, current_user.id, now_utc(g.db))
 
 
 def to_shift_week(shift):
@@ -331,7 +354,7 @@ def delete_shift(shift_id):
 @forms.or_show(shift_page)
 def cover_shift(shift_id):
     found, profile = forms.find(Shift, shift_id), forms.chosen(StaffProfile, "staff_profile_id", "a person")
-    shifts.cover(g.db, found, profile, current_user.id, now_utc())
+    shifts.cover(g.db, found, profile, current_user.id, now_utc(g.db))
     g.db.commit()
     flash(f"{profile.user.name} has the shift.")
     return to_shift_week(found)
@@ -343,7 +366,7 @@ def cover_shift(shift_id):
 def sent_home(shift_id):
     found = forms.find(Shift, shift_id)
     shifts.send_home(g.db, found, forms.clock("left_at", "when they left"),
-                     forms.whole("break_taken", "break minutes", required=False) or 0, now_utc())
+                     forms.whole("break_taken", "break minutes", required=False) or 0, now_utc(g.db))
     g.db.commit()
     flash("Saved. Call-in pay is worked out on the schedule.")
     return to_shift_week(found)
@@ -373,7 +396,7 @@ def answer_request(request_id):
     found, answer = forms.find(Request, request_id), request.form.get("answer")
     if answer not in ("approve", "deny"):
         raise Problem("Choose approve or deny.")
-    request_rules.decide(g.db, found, answer == "approve", current_user.id, now_utc())
+    request_rules.decide(g.db, found, answer == "approve", current_user.id, now_utc(g.db))
     g.db.commit()
     flash("Marked seen." if found.kind == "sick" else f"Request {found.status}.")
     return redirect(url_for("pages.requests"))

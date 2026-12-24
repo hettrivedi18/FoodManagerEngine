@@ -2,7 +2,7 @@
 from flask import Blueprint, g, redirect, render_template, url_for
 from flask_login import current_user
 
-from fme.web import sample_data, today_data
+from fme.web import today_data
 from fme.web.auth import role_required
 from fme.web.nav import SECTIONS
 
@@ -17,8 +17,7 @@ def home():
 @bp.get("/today")
 @role_required("manager")
 def today():
-    return render_template("today.html", **today_data.today(g.db), **sample_data.today(),
-                           dollars=today_data.whole_dollars)
+    return render_template("today.html", **today_data.today(g.db), dollars=today_data.whole_dollars)
 
 
 @bp.get("/more")

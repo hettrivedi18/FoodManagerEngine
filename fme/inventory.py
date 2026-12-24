@@ -9,7 +9,9 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 
+from fme import deals as deal_rules
 from fme.costing import CHEESE, FLOUR, FLOUR_SHARE, YEAST, portion_in_stock_units
+from fme.events import closed_between
 from fme.forecast import forecast, round_up
 from fme.models import (
     DailySale, DoughBatch, Ingredient, InventoryCount, MenuItem, Order, OrderLine, Recipe,
@@ -163,7 +165,8 @@ def cheese_check(session, today):
     start, end = opening.counted_on, closing.counted_on
     entered = set(session.scalars(
         select(DailySale.sold_on).where(DailySale.sold_on > start, DailySale.sold_on <= end).distinct()))
-    days = [start + timedelta(days=n + 1) for n in range((end - start).days)]
+    closed = closed_between(session, start, end)
+    days = [day for n in range((end - start).days) if (day := start + timedelta(days=n + 1)) not in closed]
     return CheeseCheck(
         start=start, end=end, recipe=recipe_use(session, cheese, start, end),
         used=opening.quantity + received(session, cheese, start, end) - closing.quantity,
@@ -181,12 +184,17 @@ def save_counts(session, counted_on, quantities, today):
     session.flush()
 
 
-def save_sales(session, sold_on, quantities, today):
-    """Save pies sold by menu item id, replacing that day's earlier numbers."""
+def save_sales(session, sold_on, quantities, today, deals=None):
+    """Save pies sold by menu item id, and deals sold by deal id, replacing that day's earlier numbers.
+
+    Pies sold include the pies in deals.
+    """
     if sold_on > today:
         raise Problem("The sales date can't be in the future.")
     if not quantities:
         raise Problem("Enter at least one number. Use 0 if you sold none.")
+    if closed_between(session, sold_on, sold_on):
+        raise Problem("That day is marked closed. Remove it from Events & closed days first.")
     saved = {sale.menu_item_id: sale
              for sale in session.scalars(select(DailySale).where(DailySale.sold_on == sold_on))}
     for item_id, quantity in quantities.items():
@@ -195,3 +203,4 @@ def save_sales(session, sold_on, quantities, today):
         else:
             session.add(DailySale(menu_item_id=item_id, sold_on=sold_on, quantity=quantity))
     session.flush()
+    deal_rules.save_deal_sales(session, sold_on, deals or {})

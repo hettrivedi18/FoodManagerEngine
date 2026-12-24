@@ -1,0 +1,15 @@
+{% extends "app.html" %}
+{% block title %}People per job{% endblock %}
+{% block content %}
+<div class="stack"><section class="panel">
+  <p class="sub">The schedule compares these with the forecast and suggests extra people. Leave a job empty to skip it.</p>
+  <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% for job, label in jobs.items() %}{% set rule = rules.get(job) %}
+    <fieldset class="inline"><legend>{{ label }}</legend>
+      <div><label for="minimum_{{ job }}">At least</label><input id="minimum_{{ job }}" name="minimum_{{ job }}" inputmode="numeric" value="{{ request.form.get('minimum_' ~ job, rule.minimum if rule else '') }}"></div>
+      <div><label for="pies_{{ job }}">One person per how many pies a day</label><input id="pies_{{ job }}" name="pies_{{ job }}" inputmode="numeric" value="{{ request.form.get('pies_' ~ job, rule.pies_per_person or '' if rule else '') }}"></div>
+    </fieldset>{% endfor %}
+    <button class="act primary">Save</button>
+  </form>
+</section></div>
+{% endblock %}

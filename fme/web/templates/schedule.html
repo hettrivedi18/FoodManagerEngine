@@ -16,6 +16,10 @@
   {% if not week.published %}<form method="post" action="{{ url_for('pages.publish_schedule') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="week" value="{{ week.start }}">
     <button class="act primary">Publish{% if week.warning_count and not job %} with {{ week.warning_count }} warning{{ "s" if week.warning_count != 1 }}{% endif %}</button></form>{% endif %}
 </div>
+{% if staffing %}<section class="panel suggest" aria-labelledby="need-h"><div class="head"><div><h2 id="need-h">Extra people to consider</h2><p class="sub">From the forecast and your numbers per job.</p></div><a class="link" href="{{ url_for('pages.staffing_rules') }}">Change numbers</a></div>
+  <ul class="rows">{% for day, (expected, short) in staffing.items() %}<li><div><b>{{ day | day }}: about {{ expected.total }} pies</b><small>{{ expected.why | join("; ") }}</small></div>
+    <div class="buttons">{% for each in short %}<a class="act" href="{{ url_for('pages.new_shift', day=day, job=each.job) }}">+{{ each.extra }} {{ jobs[each.job] }}<span class="visually-hidden">: add a shift on {{ day | day }}</span></a>{% endfor %}</div></li>{% endfor %}</ul></section>
+{% else %}<p class="sub suggest"><a href="{{ url_for('pages.staffing_rules') }}">People needed per job</a></p>{% endif %}
 <nav class="filters" aria-label="Show one job">
   <a href="{{ url_for('pages.schedule', week=week.start, day=picked) }}"{% if not job %} aria-current="true"{% endif %}>Everyone</a>
   {% for value, label in jobs.items() %}<a href="{{ url_for('pages.schedule', week=week.start, job=value, day=picked) }}"{% if job == value %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}

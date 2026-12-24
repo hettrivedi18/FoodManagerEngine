@@ -59,6 +59,7 @@ JOBS = ("dough_maker", "pizza_maker", "oven", "cashier", "driver", "dishwasher")
 SIZES = ("large", "medium")
 COMPLAINT_KINDS = ("late", "cold", "wrong_order", "quality", "staff")
 CHANNELS = ("phone", "in_person", "delivery_app", "review")
+FORECAST_METHODS = ("weekday", "linear", "boosting")
 GOAL_METRICS = ("sales", "food_cost_pct", "labor_cost_pct", "waste")
 
 
@@ -132,6 +133,7 @@ class RestaurantSettings(ShopOwned, Base):
     time_zone: Mapped[str] = mapped_column(String(60))
     wage_region: Mapped[str] = mapped_column(String(10))
     morning_check_time: Mapped[time] = mapped_column(default=time(9, 0))  # in time_zone
+    demo_now: Mapped[datetime | None]  # UTC. Only the demo shop: its clock always shows this time
 
     @validates("sales_tax_rate")
     def _check_rate(self, _key, rate):
@@ -334,6 +336,15 @@ class Event(ShopOwned, Base):
     event_date: Mapped[date]
 
 
+class ClosedDay(ShopOwned, Base):
+    """A day the shop doesn't open: no forecast, no dough, and not a day with zero sales."""
+    __tablename__ = "closed_days"
+    rules = (UniqueConstraint("restaurant_id", "day"),)
+
+    day: Mapped[date]
+    reason: Mapped[str] = mapped_column(String(120))
+
+
 class Deal(ShopOwned, Base):
     __tablename__ = "deals"
     rules = (one_of("status", "draft", "live", "ended"),)
@@ -345,6 +356,40 @@ class Deal(ShopOwned, Base):
     ends_on: Mapped[date]
     weekdays: Mapped[list] = mapped_column(JSON)  # 0 = Monday
     status: Mapped[str] = mapped_column(String(10), default="draft")
+
+
+class DealSale(ShopOwned, Base):
+    """How many times a deal was sold in a day. Its pies are also in daily_sales."""
+    __tablename__ = "deal_sales"
+    links = {"deal_id": "deals"}
+    rules = (UniqueConstraint("deal_id", "sold_on"),)
+
+    deal_id: Mapped[int]
+    sold_on: Mapped[date]
+    quantity: Mapped[int]
+
+
+class ForecastRun(ShopOwned, Base):
+    """One pie's nightly retrain: how far off each model was, in pies a day, and which one is used."""
+    __tablename__ = "forecast_runs"
+    links = {"menu_item_id": "menu_items"}
+    rules = (one_of("method", *FORECAST_METHODS), UniqueConstraint("menu_item_id", "trained_on"))
+
+    menu_item_id: Mapped[int]
+    trained_on: Mapped[date]
+    days: Mapped[int]  # days of sales it learned from
+    method: Mapped[str] = mapped_column(String(10))
+    linear_mae: Mapped[Decimal | None] = mapped_column(ExactDecimal)  # empty while still learning
+    boosting_mae: Mapped[Decimal | None] = mapped_column(ExactDecimal)
+
+
+class MorningBrief(ShopOwned, Base):
+    __tablename__ = "morning_briefs"
+    rules = (UniqueConstraint("restaurant_id", "brief_date"),)
+
+    brief_date: Mapped[date]
+    lines: Mapped[list] = mapped_column(JSON)  # as made by checks() in fme/morning.py
+    created_at: Mapped[datetime]  # UTC
 
 
 # ---------- Buying ----------
@@ -470,6 +515,16 @@ class Shift(ShopOwned, Base):
     sent_home_at: Mapped[datetime | None]  # when they left, if sent home early
 
     schedule: Mapped[Schedule] = relationship(viewonly=True)
+
+
+class StaffingRule(ShopOwned, Base):
+    """How many people one job needs in a day."""
+    __tablename__ = "staffing_rules"
+    rules = (one_of("job", *JOBS), UniqueConstraint("restaurant_id", "job"))
+
+    job: Mapped[str] = mapped_column(String(20))
+    minimum: Mapped[int]
+    pies_per_person: Mapped[int | None]  # empty = the minimum is enough on any day
 
 
 class Request(ShopOwned, Base):

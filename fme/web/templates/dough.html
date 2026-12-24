@@ -4,9 +4,14 @@
 {% block content %}
 <div class="stack">
   <section class="panel dough" aria-labelledby="plan-h">
-    <div class="head"><div><h2 id="plan-h">Make tonight</h2><p class="sub">Cold-ferments for {{ plan.for_day | day }}. Based on your last 4 usual {{ plan.for_day.strftime("%A") }}s; events aren't counted yet.</p></div></div>
+    <div class="head"><div><h2 id="plan-h">Make tonight</h2><p class="sub">{% if plan.days %}Cold-ferments for {% for day in plan.days %}{{ day | day }}{{ " and " if not loop.last }}{% endfor %}. {% endif %}{% if learning is not none %}<b>Learning: {{ learning }} of {{ needed_weeks }} weeks.</b> Until then it uses the average for each weekday.{% endif %}</p></div></div>
     {% include "_dough_plan.html" %}
   </section>
+  {% if runs %}<section class="panel" aria-labelledby="runs-h">
+    <div class="head"><div><h2 id="runs-h">How good is the forecast?</h2><p class="sub">Pies a day each model was off by over the last 4 weeks, checked {{ runs[0][1].trained_on | day }}. The better one is used.</p></div></div>
+    <div class="scroll"><table class="data"><tr><th scope="col">Pie</th><th scope="col">Linear</th><th scope="col">Boosting</th><th scope="col">Used</th></tr>
+      {% for item, run in runs %}<tr><th scope="row">{{ item.name }}</th><td>{{ run.linear_mae if run.linear_mae is not none else "–" }}</td><td>{{ run.boosting_mae if run.boosting_mae is not none else "–" }}</td><td>{{ methods[run.method] }}</td></tr>{% endfor %}</table></div>
+  </section>{% endif %}
   <section class="panel" aria-labelledby="made-h">
     <div class="head"><h2 id="made-h">Record dough made today</h2></div>
     <form class="inline" method="post" action="{{ url_for('pages.dough_made') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

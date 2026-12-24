@@ -1,11 +1,12 @@
-"""Messages for staff, shown in the app only."""
+"""Messages for staff and managers, shown in the app only."""
 from sqlalchemy import func, select, update
 
 from fme.models import Notification, utcnow
+from fme.shop import now_utc
 
 
 def notify(session, user_id, message):
-    session.add(Notification(user_id=user_id, message=message))
+    session.add(Notification(user_id=user_id, message=message, created_at=now_utc(session)))
 
 
 def unread(session, user_id):

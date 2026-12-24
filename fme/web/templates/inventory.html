@@ -11,9 +11,12 @@
     <div class="head"><div><h2 id="sold-h">Pies sold</h2><p class="sub">Used by the forecast, stock and cheese check.</p></div></div>
     <form class="inline" method="get"><div><label for="day">Day</label><input id="day" type="date" name="sold_on" value="{{ sales_day }}" max="{{ today }}"></div><button class="act">Show day</button></form>
     <form method="post" action="{{ url_for('pages.save_sales') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="sold_on" value="{{ sales_day }}">
-      <p><b>{{ sales_day | day }}</b></p>
+      <p><b>{{ sales_day | day }}</b>{% if closed %} <span class="status warn">Closed: {{ closed }}</span>{% endif %}</p>
       <ul class="rows entry">{% for item in menu %}
         <li><label for="sold-{{ item.id }}">{{ item.name }}</label><input id="sold-{{ item.id }}" name="sold_{{ item.id }}" value="{{ request.form.get('sold_%d' % item.id, sold.get(item.id, '')) }}" inputmode="numeric"></li>{% endfor %}</ul>
+      {% if deals %}<p><b>Deals sold</b><br><span class="sub">Count their pies above too.</span></p>
+      <ul class="rows entry">{% for deal in deals %}
+        <li><label for="deal-{{ deal.id }}">{{ deal.title }}</label><input id="deal-{{ deal.id }}" name="deal_{{ deal.id }}" value="{{ request.form.get('deal_%d' % deal.id, deals_sold.get(deal.id, '')) }}" inputmode="numeric"></li>{% endfor %}</ul>{% endif %}
       <button class="act primary">Save pies sold</button>
     </form>
   </section>

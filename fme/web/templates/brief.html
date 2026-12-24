@@ -1,0 +1,9 @@
+{% extends "app.html" %}
+{% block title %}Brief for {{ brief.brief_date | day }}{% endblock %}
+{% block content %}
+<div class="stack"><section class="panel">
+  <p class="sub">As it was at {{ made | clock }}.</p>
+  <ul class="rows">{% for line in brief.lines %}<li><div><b>{{ line.title }}</b> {{ line.text }}</div></li>
+    {% else %}<li>Nothing needed you that day.</li>{% endfor %}</ul>
+</section><p><a href="{{ url_for('pages.briefs') }}">All briefs</a></p></div>
+{% endblock %}

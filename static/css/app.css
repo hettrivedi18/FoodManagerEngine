@@ -126,6 +126,14 @@ details[open]{padding-bottom:16px}
 .rows .buttons{margin-top:0;align-items:center}
 .rows .status{margin-top:2px}
 
+/* deals, events and the demo banner */
+.days{display:flex;flex-wrap:wrap;gap:0 18px}
+.days .check{margin:0}
+.snippet{margin:0;padding:12px 14px;background:var(--flour);border:1px solid var(--line);border-radius:10px;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.demo{margin:-8px 0 20px;padding:8px 14px;background:var(--sky);border-radius:12px;font-size:14px}
+.suggest{margin:0 0 18px}
+.suggest .buttons{justify-content:flex-end}
+
 /* More page */
 .more{display:flex;flex-direction:column;gap:6px;max-width:480px}
 .more .me{margin-top:14px;background:var(--white);border:1px solid var(--line)}

@@ -2,10 +2,12 @@
 from conftest import END_DATE, MANAGER, STAFF
 from fme.db import admin_session
 from fme.models import (
-    Bill, Complaint, Document, DoughBatch, Order, Request, Schedule, Shift, StaffProfile, Supplier, utcnow,
+    Bill, Complaint, Deal, Document, DoughBatch, MorningBrief, Order, Request, Schedule, Shift,
+    StaffProfile, Supplier, utcnow,
 )
 
-PUBLIC = {"static", "auth.login", "auth.forgot_password", "auth.accept_invite", "auth.reset_password"}
+PUBLIC = {"static", "auth.login", "auth.forgot_password", "auth.accept_invite", "auth.reset_password",
+          "public.deals_json"}
 ANY_USER = {"pages.home", "pages.more", "auth.logout"}
 STAFF_ONLY = {"pages.my_shifts", "pages.availability", "pages.my_requests", "pages.my_hours",
               "pages.documents", "pages.notifications", "pages.log_complaint", "pages.staff_complaint",
@@ -79,6 +81,21 @@ def test_another_shops_rows_are_not_found(engine, log_in, other_shop):
     assert maria.post("/orders", data={"supplier_id": supplier_id}).status_code == 400
     assert "Theirs" not in maria.get("/orders").text + maria.get("/bills").text
     assert "Their complaint" not in maria.get("/complaints").text
+
+
+def test_another_shops_deals_and_briefs_are_not_found(engine, log_in, other_shop):
+    with admin_session(engine) as session:
+        theirs = [Deal(restaurant_id=other_shop[0], title="Theirs", items=[], price_cents=100, starts_on=END_DATE,
+                       ends_on=END_DATE, weekdays=[0]),
+                  MorningBrief(restaurant_id=other_shop[0], brief_date=END_DATE, lines=[], created_at=utcnow())]
+        session.add_all(theirs)
+        session.commit()
+        deal_id, brief_id = (row.id for row in theirs)
+    maria = log_in(MANAGER)
+    assert maria.get(f"/today/briefs/{brief_id}").status_code == maria.get(f"/deals/{deal_id}").status_code == 404
+    for action in ("edit", "live", "end", "delete"):
+        assert maria.post(f"/deals/{deal_id}/{action}").status_code == 404, action
+    assert "Theirs" not in maria.get("/deals").text
 
 
 def test_another_shops_staff_records_are_not_found(engine, log_in, other_shop):

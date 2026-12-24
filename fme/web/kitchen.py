@@ -5,9 +5,12 @@ from flask import flash, g, redirect, render_template, request, url_for
 from flask_login import current_user
 from sqlalchemy import select
 
+from fme import deals as deal_rules
 from fme import dough as dough_rules
 from fme import inventory as stock_rules
 from fme.costing import FLOUR, FLOUR_SHARE, YEAST, food_cost_pct, recipe_cost
+from fme.events import closed_between
+from fme.forecast import LEARNING_WEEKS, METHOD_LABELS, latest_runs, learning
 from fme.models import SIZES, DailySale, DoughBatch, Ingredient, MenuItem, Recipe
 from fme.security import record_audit
 from fme.shop import Problem, shop_today
@@ -22,7 +25,9 @@ from fme.web.today_data import whole_dollars
 def dough_page(**_):
     today = shop_today(g.db)
     batches = [(batch, dough_rules.freshness(batch, today)) for batch in dough_rules.open_batches(g.db)]
-    return render_template("dough.html", plan=dough_rules.dough_plan(g.db, today), batches=batches, sizes=SIZES)
+    return render_template("dough.html", plan=dough_rules.dough_plan(g.db, today), batches=batches, sizes=SIZES,
+                           learning=learning(g.db, today), needed_weeks=LEARNING_WEEKS, runs=latest_runs(g.db),
+                           methods=METHOD_LABELS)
 
 
 @bp.get("/dough")
@@ -78,7 +83,10 @@ def inventory_page(**_):
     return render_template(
         "inventory.html", today=today, sales_day=sales_day, menu=menu(),
         stock=[stock_rules.on_hand(g.db, ingredient, today) for ingredient in ingredients],
-        sold={sale.menu_item_id: sale.quantity for sale in sold}, cheese=stock_rules.cheese_check(g.db, today),
+        sold={sale.menu_item_id: sale.quantity for sale in sold},
+        closed=closed_between(g.db, sales_day, sales_day).get(sales_day),
+        deals=deal_rules.deals_by_day(g.db, sales_day, sales_day).get(sales_day, []),
+        deals_sold=deal_rules.deal_sales(g.db, sales_day), cheese=stock_rules.cheese_check(g.db, today),
         dollars=whole_dollars)
 
 
@@ -113,7 +121,12 @@ def save_sales():
         if quantity is not None:
             sold[item.id] = quantity
     day = forms.day("sold_on", "the sales date")
-    stock_rules.save_sales(g.db, day, sold, shop_today(g.db))
+    deals = {}
+    for deal in deal_rules.deals_by_day(g.db, day, day).get(day, []):
+        quantity = forms.whole(f"deal_{deal.id}", f"{deal.title} sold", required=False)
+        if quantity is not None:
+            deals[deal.id] = quantity
+    stock_rules.save_sales(g.db, day, sold, shop_today(g.db), deals)
     g.db.commit()
     flash(f"Pies sold saved for {forms.show_day(day)}.")
     return redirect(url_for("pages.inventory", sold_on=day))

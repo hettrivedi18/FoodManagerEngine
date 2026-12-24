@@ -1,0 +1,30 @@
+{% extends "app.html" %}
+{% block title %}Deals{% endblock %}
+{% macro row(deal, check, note="") %}<li><div><b><a href="{{ url_for('pages.deal', deal_id=deal.id) }}">{{ deal.title }}</a></b>
+  <small>{{ day_names(deal) }}, {{ deal.starts_on | day }} – {{ deal.ends_on | day }} · food cost {{ check.percent }}%{{ note }}</small></div>{{ caller() }}</li>{% endmacro %}
+{% block content %}
+<div class="stack">
+  <p><a class="act primary" href="{{ url_for('pages.new_deal') }}">New deal</a></p>
+  <section class="panel" aria-labelledby="live-h">
+    <div class="head"><h2 id="live-h">Live now</h2></div>
+    <ul class="rows">{% for deal, check in groups.live %}{% call row(deal, check, " · %d sold in the last 7 days" % week_sold[deal.id]) %}<span class="status hit">✓ Live</span>{% endcall %}
+      {% else %}<li>No live deals.</li>{% endfor %}</ul>
+  </section>
+  {% if groups.coming %}<section class="panel" aria-labelledby="coming-h">
+    <div class="head"><h2 id="coming-h">Starting soon</h2></div>
+    <ul class="rows">{% for deal, check in groups.coming %}{% call row(deal, check) %}<span class="status warn">Starts {{ deal.starts_on | day }}</span>{% endcall %}{% endfor %}</ul>
+  </section>{% endif %}
+  {% if groups.draft %}<section class="panel" aria-labelledby="draft-h">
+    <div class="head"><div><h2 id="draft-h">Drafts</h2><p class="sub">Check the profit, then go live.</p></div></div>
+    <ul class="rows">{% for deal, check in groups.draft %}{% call row(deal, check) %}<a class="act" href="{{ url_for('pages.deal', deal_id=deal.id) }}">Check profit</a>{% endcall %}{% endfor %}</ul>
+  </section>{% endif %}
+  {% if groups.ended %}<section class="panel" aria-labelledby="ended-h">
+    <div class="head"><h2 id="ended-h">Ended</h2></div>
+    <ul class="rows">{% for deal, check in groups.ended %}{% call row(deal, check) %}{% endcall %}{% endfor %}</ul>
+  </section>{% endif %}
+  <section class="panel" aria-labelledby="site-h">
+    <div class="head"><div><h2 id="site-h">Show deals on your website</h2><p class="sub">Paste this line into your site where the deals should appear. It shows live deals only and updates by itself.</p></div></div>
+    <pre class="snippet" tabindex="0" aria-label="Website code">{{ snippet }}</pre>
+  </section>
+</div>
+{% endblock %}

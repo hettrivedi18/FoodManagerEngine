@@ -1,14 +1,14 @@
-"""Today shows what the logic works out from the shop's data, and labels what is still a sample."""
+"""Today shows what the logic works out from the shop's data."""
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 
-from conftest import MANAGER, PASSWORD, TODAY
+from conftest import MANAGER, PASSWORD, TODAY, named
 from fme.db import admin_session, shop_session
 from fme.dough import dough_plan
-from fme.models import Request, Schedule, User
+from fme.models import Deal, MenuItem, Request, Schedule, User
 from fme.schedule import working_now
 from fme.security import set_password
 
@@ -38,11 +38,36 @@ def test_the_brief(board):
     assert "Mozzarella is short for Friday." in board
     assert "12 dough balls expire today." in board
     assert '3 "cold pizza" complaints this week, all delivery app after 8 PM.' in board
-    assert "called in sick" not in board
+    assert "Dee Carter called in sick. Thu, Dec 24, 2 PM – 10 PM (Oven)." in board
+    assert "Fever" not in board
 
 
-def test_only_the_deal_is_still_a_sample(board):
-    assert "Deal live Sample" in board and board.count("Sample") == 2  # the label and the note
+def test_the_deal_tile_is_real(engine, pizzo, board, log_in):
+    assert "Sample" not in board and "No deal is live." in board
+    with shop_session(engine, pizzo) as session:
+        session.add(Deal(title="2 large pepperoni for $30", price_cents=3000, status="live", weekdays=[2],
+                         items=[{"menu_item_id": named(session, MenuItem, "Large pepperoni").id, "quantity": 2}],
+                         starts_on=TODAY, ends_on=TODAY + timedelta(days=4)))
+        session.commit()
+    page = plain(log_in(MANAGER).get("/today").text)
+    assert "Ends Sun, Dec 27 Deals 2 large pepperoni for $30 Sold 0 in the last 7 days · food cost 27.1%" in page
+    assert "Full price runs 20.3%." in page
+
+
+def test_the_saved_brief_marks_what_is_done_and_new(board, engine, pizzo, log_in):
+    assert "preview, the Morning Check hasn't run yet" in board
+    maria = log_in(MANAGER)
+    assert maria.post("/today/check").status_code == 302
+    assert "checked at 9 AM" in plain(maria.get("/today").text)
+    ingredient, packs = re.search(r'name="ingredient_id" value="(\d+)"><input type="hidden" name="packs" value="(\d+)"',
+                                  maria.get("/today").text).groups()
+    order = maria.post("/orders/add", data={"ingredient_id": ingredient, "packs": packs}).location
+    maria.post(f"{order}/advance", data={"to": "approved"})
+    maria.post("/deals/new", data={})  # a mistake changes nothing
+    page = plain(maria.get("/today").text)
+    assert "✓ Done Mozzarella is short for Friday." in page
+    assert maria.get(re.search(r'/today/briefs/\d+', maria.get("/today/briefs").text).group()).status_code == 200
+    assert "Your morning brief is ready" in maria.get("/alerts").text
 
 
 def test_working_now_and_the_requests_badge_are_real(board, engine, pizzo, log_in):
@@ -79,6 +104,7 @@ def test_a_new_shop_opens_every_page(app, engine, other_shop, log_in):
         session.commit()
     boss = log_in("manager@other.example")
     for path in ("/today", "/dough", "/orders", "/inventory", "/recipes", "/bills", "/bills/new", "/complaints",
-                 "/goals", "/staff", "/schedule", "/schedule/shifts/new", "/requests"):
+                 "/goals", "/staff", "/schedule", "/schedule/shifts/new", "/requests", "/events", "/deals",
+                 "/deals/new", "/alerts", "/today/briefs", "/schedule/staffing"):
         assert boss.get(path).status_code == 200, path
     assert "Not enough sales yet" in boss.get("/today").text

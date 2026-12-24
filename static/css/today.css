@@ -5,7 +5,6 @@
 .ask button{border:0;background:var(--lake);color:#fff;font-weight:700;border-radius:10px;padding:9px 14px}
 .ask:focus-within{border-color:var(--lake)}
 .ask button:disabled{background:var(--line);color:var(--stone)}
-.sample{margin:-8px 0 26px;padding:8px 14px;background:var(--sky);border-radius:12px;font-size:14px}
 
 .grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:20px}
 
@@ -24,10 +23,12 @@
 .dot svg{width:16px;height:16px}
 .d-basil{background:var(--mint)} .d-lake{background:var(--sky)} .d-saffron{background:var(--saffron-soft)} .d-tomato{background:var(--tomato-soft)}
 .items b{font-weight:700}
+.items .done b{font-weight:400}
+.brief-foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:10px 0 6px;border-top:1px dashed var(--line)}
 .d-tomato svg{stroke:var(--tomato)} .d-basil svg{stroke:var(--basil)} .d-lake svg{stroke:var(--lake)} .d-saffron svg{stroke:var(--saffron-ink)}
 
 /* goals */
-.goals{grid-column:span 4}
+.goals{grid-column:span 4;align-self:start}
 .goal{padding:12px 0;border-top:1px solid var(--line)}
 .goal:first-of-type{border-top:0;padding-top:2px}
 .goal .line1{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
@@ -55,7 +56,7 @@
 .ball{background:var(--mint);border-radius:14px;padding:14px}
 .ball .num{font:800 38px/1 var(--head);color:var(--basil)}
 .ball small{display:block;color:var(--stone);margin-top:4px}
-.flour{font-size:15px}
+.flour{font-size:15px;margin-top:12px}
 .flourbar{height:14px;border-radius:99px;background:var(--flour);border:1px solid var(--line);margin:8px 0 6px;position:relative;overflow:hidden}
 .flourbar i{position:absolute;inset:0 auto 0 0;background:var(--basil)}
 .flourbar em{position:absolute;inset:0 0 0 auto;background:repeating-linear-gradient(135deg,var(--tomato-soft) 0 6px,#f6d3ce 6px 12px)}
@@ -84,7 +85,7 @@
 .people small{color:var(--stone);display:block;line-height:1.2}
 .people .time{margin-left:auto;color:var(--stone);font-size:14px;white-space:nowrap}
 .deal{background:var(--saffron-soft);border-color:#F6DFA8}
-.deal .big{color:var(--saffron-ink)}
+.deal .big{color:var(--saffron-ink);font-size:26px;line-height:1.15;overflow-wrap:anywhere}
 .deal .ends{color:var(--saffron-ink)}
 .sold-line{margin:12px 0 4px}
 .pill{display:inline-block;background:var(--white);border-radius:99px;padding:2px 10px;font-size:13px;font-weight:700;color:var(--saffron-ink)}

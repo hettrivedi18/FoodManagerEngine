@@ -1,0 +1,17 @@
+{% extends "app.html" %}
+{% block title %}{{ "Change deal" if deal else "New deal" }}{% endblock %}
+{% block content %}
+<div class="stack"><section class="panel">
+  <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="title">Title</label><input id="title" name="title" maxlength="120" value="{{ values.title }}" placeholder="2 large pepperoni for $30" required></div>
+    <fieldset><legend>Pies in one order</legend>
+      <ul class="rows entry">{% for item in menu %}<li><label for="pies-{{ item.id }}">{{ item.name }} <small>{{ item.price_cents | money }}</small></label><input id="pies-{{ item.id }}" name="pies_{{ item.id }}" inputmode="numeric" value="{{ counts.get(item.id, '') }}"></li>{% endfor %}</ul></fieldset>
+    <div class="field"><label for="price">Deal price ($)</label><input id="price" name="price" inputmode="decimal" value="{{ values.price }}" required></div>
+    <div class="field"><label for="starts_on">First day</label><input id="starts_on" name="starts_on" type="date" value="{{ values.starts_on }}" required></div>
+    <div class="field"><label for="ends_on">Last day</label><input id="ends_on" name="ends_on" type="date" value="{{ values.ends_on }}" required></div>
+    <fieldset><legend>Days of the week</legend><div class="days">{% for name in weekdays %}<label class="check"><input type="checkbox" name="weekday_{{ loop.index0 }}"{{ " checked" if loop.index0 in chosen }}> {{ name }}</label>{% endfor %}</div></fieldset>
+    <button class="act primary">Save and check profit</button>
+    <p class="sub">Customers don't see it until you go live.</p>
+  </form>
+</section></div>
+{% endblock %}

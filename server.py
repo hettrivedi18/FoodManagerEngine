@@ -1,6 +1,7 @@
 from fastmcp import FastMCP
 from database import get_connection
 from datetime import date, timedelta
+import os
 from sklearn.linear_model import LinearRegression
 
 
@@ -109,6 +110,29 @@ def recommend_order(target_date: str):
         })
 
     return results
+
+
+@mcp.tool()
+def get_morning_brief():
+    """What the manager needs to know today: the latest saved Morning Brief for the pizza shop. Read-only."""
+    # v2 code, imported here so the tools above keep working without its database.
+    from fme.db import make_engine, shop_session
+    from fme.morning import latest_brief
+    from fme.shop import find_shop
+
+    # The shop comes from the server's settings, never from the caller: this server has no login.
+    slug = os.environ.get("MCP_SHOP_SLUG")
+    if not slug:
+        return {"message": "Set MCP_SHOP_SLUG on the MCP server to choose the shop."}
+    engine = make_engine()
+    try:
+        shop = find_shop(engine, slug)
+        if shop is None:
+            return {"message": "MCP_SHOP_SLUG doesn't match a shop."}
+        with shop_session(engine, shop.id) as session:
+            return {"shop": shop.name, **latest_brief(session)}
+    finally:
+        engine.dispose()
 
 
 if __name__=="__main__":

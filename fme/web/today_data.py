@@ -1,16 +1,17 @@
-"""Everything on the Today page that comes from the shop's data. The rest is in sample_data.py."""
+"""Everything on the Today page."""
 from datetime import timedelta
 from decimal import Decimal
 
 from sqlalchemy import func, select
 
-from fme.complaints import repeats
 from fme.costing import round_half_up
-from fme.dough import dough_plan, freshness, open_batches
-from fme.forecast import forecast
+from fme.deals import live_deals, orders_sold, profit
+from fme.dough import dough_plan
+from fme.forecast import LEARNING_WEEKS, forecast, learning
 from fme.goals import results
-from fme.inventory import cheese_check, shortages
-from fme.models import DailySale, Event
+from fme.inventory import cheese_check
+from fme.models import DailySale
+from fme.morning import checks, compare, find_brief
 from fme.schedule import JOB_LABELS, working_now
 from fme.shop import now_utc, shop_now, show_clock, to_local
 from fme.web.forms import show_day, show_quantity
@@ -21,12 +22,12 @@ SOLD_DAYS, COMING_DAYS = 6, 4
 def today(session):
     now = shop_now(session)
     day = now.date()
-    plan = dough_plan(session, day)
     return {
         "greeting": "morning" if now.hour < 12 else "afternoon" if now.hour < 17 else "evening",
         "date": f"{day:%A, %B} {day.day}",
-        "dough": plan,
-        "brief": brief(session, day, plan),
+        "dough": dough_plan(session, day),
+        "brief": brief(session, day),
+        "deal": live_deal(session, day),
         "goals": [goal_tile(result) for result in results(session, day)],
         "yesterday": show_day(day - timedelta(days=1)),
         "sales": sales_chart(session, day),
@@ -40,34 +41,27 @@ def crew(session):
     return [{"name": name, "job": JOB_LABELS[shift.job],
              "time": f"{show_clock(to_local(session, shift.starts_at))} – "
                      f"{show_clock(to_local(session, shift.ends_at))}"}
-            for name, shift in working_now(session, now_utc())]
+            for name, shift in working_now(session, now_utc(session))]
 
 
-def brief(session, day, plan):
-    """Lines that need the manager. `add` is (ingredient id, packs) for an Add to order button."""
-    items = []
-    for short in shortages(session, day, plan.for_day):
-        items.append({
-            "tone": "tomato", "title": f"{short.ingredient.name} is short for {plan.for_day:%A}.",
-            "text": f"{show_quantity(short.have)} {short.ingredient.unit} on hand, "
-                    f"{show_quantity(short.need)} {short.ingredient.unit} needed.".replace(" each", ""),
-            "action": "Add to order", "add": (short.ingredient.id, short.packs)})
-    batches = [(batch, freshness(batch, day)) for batch in open_batches(session)]
-    for state, tone, text in (("old", "tomato", "Toss them, or mark them used."),
-                              ("today", "saffron", "Use them first today.")):
-        balls = sum(batch.balls_left for batch, now in batches if now == state)
-        if balls:
-            what = "are past 3 days" if state == "old" else "expire today"
-            items.append({"tone": tone, "title": f"{balls} dough balls {what}.", "text": text,
-                          "action": "See dough", "section": "dough"})
-    make = " + ".join(f"{count} {size}" for size, count in plan.to_make.items() if count)
-    if make:
-        items.append({"tone": "basil", "title": f"Make {make} dough balls tonight", "text": f"for {plan.for_day:%A}.",
-                      "action": "See dough plan", "section": "dough"})
-    for count, label, pattern in repeats(session, day):
-        items.append({"tone": "lake", "title": f'{count} "{label.lower()}" complaints this week' + ("," if pattern else "."),
-                      "text": f"{pattern}." if pattern else "", "action": "View complaints", "section": "complaints"})
-    return items
+def brief(session, day):
+    """The saved Morning Brief with what changed since, or a live preview before the check has run."""
+    saved, now = find_brief(session, day), checks(session, day)
+    if saved is None:
+        return {"lines": [{**entry, "state": ""} for entry in now], "checked": None, "left": len(now)}
+    lines = compare(saved.lines, now)
+    return {"lines": lines, "checked": to_local(session, saved.created_at),
+            "left": sum(entry["state"] != "done" for entry in lines)}
+
+
+def live_deal(session, day):
+    """The live deal that ends first, for the tile."""
+    deals = live_deals(session, day)
+    if not deals:
+        return None
+    first = deals[0]
+    return {"id": first.id, "title": first.title, "ends": first.ends_on, "check": profit(session, first),
+            "sold": orders_sold(session, first, day - timedelta(days=6), day), "others": len(deals) - 1}
 
 
 def goal_tile(result):
@@ -95,14 +89,17 @@ def sales_chart(session, day):
         select(DailySale.sold_on, func.sum(DailySale.quantity))
         .where(DailySale.sold_on >= first, DailySale.sold_on < day).group_by(DailySale.sold_on)).all())
     coming = [day + timedelta(days=n) for n in range(COMING_DAYS + 1)]
-    expected = {when: result.total for when, result in forecast(session, coming, day).items() if result.pies}
+    results = forecast(session, coming, day)
+    expected = {when: result.total for when, result in results.items() if result.pies}
     days = [{"day": f"{when:%a}", "pies": sold[when], "forecast": False} for when in sorted(sold)]
     days += [{"day": f"{when:%a}", "pies": pies, "forecast": True, **({"tag": "Today"} if when == day else {})}
              for when, pies in expected.items()]
-    events = session.scalars(select(Event.name).where(
-        Event.event_date.between(day, coming[-1])).order_by(Event.event_date)).all()
     best = max(expected, key=expected.get) if expected else None
-    return {"days": days, "best": best, "best_pies": expected.get(best), "events": events}
+    return {"days": days, "best": best, "best_pies": expected.get(best),
+            "why": results[best].why if best else [],
+            "not_counted": list(dict.fromkeys(name for result in results.values() for name in result.not_counted)),
+            "closed": [when for when, result in results.items() if result.closed],
+            "learning": learning(session, day), "needed_weeks": LEARNING_WEEKS}
 
 
 def whole_dollars(amount):

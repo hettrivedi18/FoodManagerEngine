@@ -7,7 +7,7 @@ from functools import wraps
 from flask import abort, flash, g, request
 
 from fme.costing import round_half_up
-from fme.shop import Problem, show_clock, show_hours
+from fme.shop import Problem, show_clock, show_day, show_hours, show_quantity
 
 
 def text(name, limit=200):
@@ -112,19 +112,14 @@ def show_money(value):
     return f"${Decimal(value) / 100:,.2f}"
 
 
-def show_quantity(value, places=1):
-    """12.0 -> 12, 12.25 -> 12.3 (half-up)"""
-    shown = f"{round_half_up(Decimal(value), places):,f}"
-    return shown.rstrip("0").rstrip(".") if "." in shown else shown
-
-
-def show_day(value):
-    return f"{value:%a, %b} {value.day}"
-
-
 def show_time(value):
     return f"{show_day(value)}, {value.hour % 12 or 12}:{value:%M} {'AM' if value.hour < 12 else 'PM'}"
 
 
-FILTERS = {"money": show_money, "qty": show_quantity, "day": show_day, "moment": show_time,
+def show_dollars(value):
+    """Decimal dollars, half-up to the cent: 8.1157 -> 8.12"""
+    return f"{round_half_up(value, 2):,.2f}"
+
+
+FILTERS = {"dollars2": show_dollars, "money": show_money, "qty": show_quantity, "day": show_day, "moment": show_time,
            "clock": show_clock, "hours": show_hours}

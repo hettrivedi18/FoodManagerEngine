@@ -62,7 +62,7 @@ def deactivate(session, user, by_id):
         raise Problem("Managers can't be deactivated here.")
     if not user.active:
         raise Problem(f"{user.name} is already deactivated.")
-    now, opened = now_utc(), 0
+    now, opened = now_utc(session), 0
     user.active = False
     user.session_key = secrets.token_urlsafe(32)  # ends their sessions
     session.execute(update(AccountToken).where(

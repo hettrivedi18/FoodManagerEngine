@@ -1,0 +1,31 @@
+{% extends "app.html" %}
+{% block title %}Events & closed days{% endblock %}
+{% block content %}
+<div class="stack">
+  <section class="panel" aria-labelledby="closed-h">
+    <div class="head"><div><h2 id="closed-h">Closed days</h2><p class="sub">No forecast and no dough plan for these days.</p></div></div>
+    <ul class="rows">{% for row in closed %}<li><div><b>{{ row.day | day }}</b><small>{{ row.reason }}</small></div>
+      <form method="post" action="{{ url_for('pages.reopen_day', closed_id=row.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act">Open again<span class="visually-hidden"> on {{ row.day | day }}</span></button></form></li>
+      {% else %}<li>No closed days ahead.</li>{% endfor %}</ul>
+    <form class="inline" method="post" action="{{ url_for('pages.close_day') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div><label for="closed_day">Day</label><input id="closed_day" name="closed_day" type="date" value="{{ request.form.get('closed_day', '') }}" required></div>
+      <div><label for="reason">Reason</label><input id="reason" class="wide" name="reason" maxlength="120" value="{{ request.form.get('reason', '') }}"></div>
+      <button class="act primary">Mark closed</button></form>
+  </section>
+  <section class="panel" aria-labelledby="add-h">
+    <div class="head"><div><h2 id="add-h">Add an event</h2><p class="sub">NY holidays are already here. Add past games too: the forecast learns from them.</p></div></div>
+    <form class="inline" method="post" action="{{ url_for('pages.add_event') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div><label for="kind">Kind</label><select id="kind" name="kind">{% for kind in ("game", "super_bowl", "custom") %}<option value="{{ kind }}"{{ " selected" if request.form.get("kind") == kind }}>{{ kinds[kind] }}</option>{% endfor %}</select></div>
+      <div><label for="name">Name</label><input id="name" class="wide" name="name" maxlength="120" placeholder="Bills vs. Jets" value="{{ request.form.get('name', '') }}"></div>
+      <div><label for="day">Day</label><input id="day" name="day" type="date" value="{{ request.form.get('day', '') }}" required></div>
+      <button class="act primary">Add event</button></form>
+  </section>
+  <section class="panel" aria-labelledby="coming-h">
+    <div class="head"><div><h2 id="coming-h">Coming up</h2><p class="sub">Through {{ last | day }}. An event counts once your past sales include one like it.</p></div></div>
+    <ul class="rows">{% for event in events %}<li><div><b>{{ event.name }}</b><small>{{ event.day | day }} · {{ kinds[event.kind] }}</small>
+        {% if event.day in closed_dates %}<span class="status warn">Closed</span>{% elif event.group in known %}<span class="status hit">✓ In the forecast</span>{% else %}<span class="status warn">Not counted yet</span>{% endif %}</div>
+      {% if event.id %}<form method="post" action="{{ url_for('pages.delete_event', event_id=event.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act danger">Remove<span class="visually-hidden"> {{ event.name }}</span></button></form>{% endif %}</li>
+      {% else %}<li>Nothing coming up.</li>{% endfor %}</ul>
+  </section>
+</div>
+{% endblock %}

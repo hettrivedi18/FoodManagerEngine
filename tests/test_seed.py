@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from statistics import mean
 
 import pytest
@@ -11,7 +11,9 @@ from fme.inventory import cheese_check
 from fme.models import (
     DailySale, Deal, Event, Ingredient, MenuItem, Request, Restaurant, Schedule, StaffProfile, User,
 )
+from fme.morning import find_brief
 from fme.seed import seed
+from fme.shop import shop_now
 
 
 def daily_totals(engine, shop, pie=None):
@@ -114,3 +116,27 @@ def test_shifts_and_requests_for_any_day_of_the_week(engine, days):
         kinds = set(session.scalars(select(Request.kind)))
         assert kinds >= {"time_off", "pay_advance"}
         assert ("sick" in kinds) == (days != 4)  # today is Sunday: no shifts left this week
+
+
+def test_the_demo_tells_the_same_story_on_any_day(engine, monkeypatch):
+    briefs = []
+    for day in range(7):  # the real clock moves through a week, months later
+        monkeypatch.setattr("fme.shop.utcnow", lambda day=day: datetime(2027, 3, 1 + day, 22, 0))
+        monkeypatch.setattr("fme.seed.date", type("Clock", (date,), {"today": classmethod(lambda cls: date(2027, 3, 1))}))
+        shop = seed(engine, reset=day > 0, demo=True)
+        with shop_session(engine, shop) as session:
+            assert shop_now(session) == datetime(2026, 11, 20, 9, 5)
+            assert sorted(session.scalars(select(Schedule.status))) == ["draft"] + ["published"] * 5
+            briefs.append([(entry["tone"], entry["title"], entry["text"])
+                           for entry in find_brief(session, date(2026, 11, 20)).lines])
+    assert all(brief == briefs[0] for brief in briefs)
+    text = " ".join(f"{title} {rest}" for _, title, rest in briefs[0])
+    for part in ("Bills home game vs. Dolphins", "dough balls tonight for Sunday.", "Mozzarella is short for Sunday.",
+                 '"Family night: 2 large cheese for $28" ends Sunday.', "Dee Carter called in sick."):
+        assert part in text, part
+
+
+def test_only_the_demo_stops_the_clock(engine, pizzo, monkeypatch):
+    monkeypatch.setattr("fme.shop.utcnow", lambda: datetime(2027, 3, 1, 22, 0))
+    with shop_session(engine, pizzo) as session:
+        assert shop_now(session) == datetime(2027, 3, 1, 17, 0)

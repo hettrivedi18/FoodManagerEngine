@@ -21,10 +21,13 @@ python web_app.py     # dashboard at http://127.0.0.1:5000 (second terminal; nee
 # v2 (separate database, pizzo.db)
 alembic upgrade head                                 # create or update the tables
 python -m fme.seed                                   # create the Pizzo demo shop; --reset replaces its data
+python -m fme.seed --demo                            # same, with its clock fixed at 9:05 AM on Fri, Nov 20, 2026
 cp .env.example .env                                 # then fill in SECRET_KEY; for local http set COOKIE_SECURE=false
 python -m fme.set_password maria@pizzo.example       # set a manager's password; needed after every --reset
 flask --app fme.web run -p 5001                      # v2 web app at http://127.0.0.1:5001
-alembic revision --autogenerate --rev-id 0006 -m "what changed"   # after editing fme/models.py; review the result
+python -m fme.scheduler                              # nightly retrain and 9 AM Morning Check; run one copy
+MCP_SHOP_SLUG=pizzo python server.py                 # lets get_morning_brief read that shop from pizzo.db
+alembic revision --autogenerate --rev-id 0007 -m "what changed"   # after editing fme/models.py; review the result
 
 pytest                                               # all tests
 pytest tests/test_costing.py::test_cost_table        # one test
@@ -49,7 +52,7 @@ async with Client(server.mcp) as c:
 
 ## v2: `fme/`
 
-v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.md`. Phases A (models, scoping, costing, seed data), B (login, roles, invites, password resets, audit log), C (web app shell), D (pizza core) and E (staff and scheduling) are in place. Nothing in v1 uses `fme/` yet.
+v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.md`. Phases A (models, scoping, costing, seed data), B (login, roles, invites, password resets, audit log), C (web app shell), D (pizza core), E (staff and scheduling) and F (forecast, deals, Morning Check) are in place. The only v1 code that uses `fme/` is the `get_morning_brief` tool in `server.py`.
 
 - **Restaurant scoping (`fme/db.py`):** app code must use `shop_session(engine, restaurant_id)`. It filters every ORM read, update and delete, fills in `restaurant_id` on new rows, and raises `ScopeError` for raw SQL, Core and bulk statements it can't filter. Don't work around it with `session.connection()`. `admin_session` is unfiltered and only for work that spans restaurants.
 - **New tables** inherit `ShopOwned` and list their foreign keys in `links`, which adds `restaurant_id` to each key so rows can't point at another shop. `settings` is the only shared table and holds global rules such as NY labor law; per-shop values (tax rate, time zone, wage region) go in `restaurant_settings`. Only `admin_session` or a migration can write to `settings`. A tax rate with no `sales_tax_confirmed_at` is a placeholder.
@@ -60,9 +63,8 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 ### Pizza core (Phase D)
 
 - **Logic lives in `fme/`** (`forecast`, `dough`, `inventory`, `orders`, `bills`, `complaints`, `goals`), takes a session and `today`, and never commits. Views in `fme/web/` (`kitchen.py`, `buying.py`, `feedback.py`) read the form, call it and commit.
-- **Dates:** get today from `shop_today()` in `fme/shop.py`, which uses the shop's time zone, not `date.today()`. Compare stored times with `now_utc()` from the same file. Complaint and shift times are stored in UTC.
+- **Dates:** get today from `shop_today()` in `fme/shop.py`, which uses the shop's time zone, not `date.today()`. Compare stored times with `now_utc(session)` from the same file, never `utcnow()`: the demo shop's clock is fixed (`restaurant_settings.demo_now`). Complaint and shift times are stored in UTC.
 - **Mistakes a user can fix** raise `Problem`; `@forms.or_show(page)` rolls back and shows the page again with a 400.
-- **Forecast** is the average of the last 4 same weekdays, skipping event and deal days, and gives no number with fewer than 4. Coming events don't change it until Phase F.
 - **Counts are taken after closing**, so a count includes that day's sales and deliveries. On hand = last count + received - expected use since: flour from dough made, everything else from pies sold.
 - **Orders** only move one step at a time through `advance()`. Deliveries come from received orders (`packs_received`), never from bills.
 - **Bills** set ingredient prices, unless a newer price exists.
@@ -86,17 +88,30 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 - **Template name `waiting`** is the badge counts on every page, so don't pass a value with that name.
 - Tests build shifts with `add_shift()` from `conftest.py`.
 
+### Forecast, deals and Morning Check (Phase F)
+
+- **Forecast (`forecast.py`):** per menu item. Under 6 weeks it averages ordinary same weekdays. After that it uses `linear` (v1's weekend model) or `boosting`, whichever had the lower MAE on the last 28 days. `retrain()` saves that choice nightly in `forecast_runs`; the chosen model is refitted when needed and cached, so new sales, events and deals count at once.
+- **Events (`events.py`):** NY holidays come from the `holidays` library and aren't stored. An event changes the forecast only if the pie's history has one of the same `group`; otherwise it's listed in `not_counted`. All home games are one group.
+- **Closed days** give no forecast, no dough and no zero-sales day. `days_covered()` in `dough.py` moves dough-making to another night around them, so one night can cover two days.
+- **Deals (`deals.py`):** `go_live()` needs the `stamp` of the profit check the manager saw, so it fails if a price changed. Use `state()`, not `status`: a live deal ends by itself after its last day. A pie's first deal uses the average lift of past deals.
+- **Deal orders** are in `deal_sales`, and their pies are also in `daily_sales`. Pass `discounts()` to `sales_dollars()` and `food_cost_percent()`, or deals count at full price.
+- **Morning Check (`morning.py`):** `checks()` only reads. Each line needs a stable `key`, because Today compares the saved brief with a fresh check to mark lines done or new. Never put a sick call's reason in a line.
+- **Scheduler:** looks at every shop's own clock each minute and runs what's due and not saved yet.
+- **Public feed (`web/public.py`):** `/r/<slug>/deals.json` is open to anyone, so add nothing private. `deals-embed.js` runs on other people's sites: text only, never HTML.
+- **`get_morning_brief`** takes its shop from `MCP_SHOP_SLUG`, never from the caller, because the MCP server has no login.
+- **The seed** leaves Christmas open; only `--demo` closes it.
+
 ### v2 web app: `fme/web/`
 
 - **Every page needs a login** unless its view is marked `@public`. Give every manager page `@role_required("manager")`. `tests/test_roles.py` checks all routes and fails if staff can open a page that isn't on its lists.
 - **Sections (`nav.py`):** one list drives the sidebar, the phone tabs and the More page. A section with a `phase` gets a placeholder page automatically; to build the real page, add its view to a module in `fme/web/` and remove `phase`. New staff sections also go in `STAFF_ONLY` in `tests/test_roles.py`.
 - **Templates:** signed-in pages extend `app.html`; signed-out pages extend `base.html`. Shared styles are in `static/css/app.css`; `login.css` and `today.css` are for one page each. v1 uses `static/style.css` and `static/dashboard.js`.
 - **`static/` is public**, so nothing private goes there. The login page is public too: its morning brief is fixed example text and must never show real shop data.
-- **Today** is built by `today_data.py`. Deal live still comes from `sample_data.py`; keep its "Sample" label and the note until it's real.
-- **Database access in a view:** use `g.db`, a `shop_session` for the logged-in user's restaurant. Only `find_user` and `find_token` in `fme/security.py` search across restaurants, because login and links don't know the restaurant yet.
+- **Today** is built by `today_data.py`, and its brief by `fme/morning.py`.
+- **Database access in a view:** use `g.db`, a `shop_session` for the logged-in user's restaurant. Only `find_user` and `find_token` in `fme/security.py`, `find_shop` in `fme/shop.py` and the scheduler look across restaurants.
 - **Forms** need the hidden `csrf_token` field.
 - **Passwords:** change them only through `set_password()`, which also ends the user's sessions and cancels their unused links.
-- **Audit:** call `record_audit()` before the commit that saves the change, for logins, order approvals, price changes (bills and menu), schedule publishes and wage changes. Never pass it passwords or link tokens.
+- **Audit:** call `record_audit()` before the commit that saves the change, for logins, order approvals, price changes (bills and menu), deals going live or ending, schedule publishes and wage changes. Never pass it passwords or link tokens.
 - **Email** goes through `send_mail()`; commit first. `MAIL_BACKEND=outbox` stores working reset links in plain text, so never use it in production.
 - **Rate limits** are kept in memory and use the client's IP address. Running several processes needs shared storage, and running behind a proxy needs `ProxyFix`.
 - **MCP tools** may read data or create drafts, never approve anything.

@@ -1,0 +1,28 @@
+{% extends "app.html" %}
+{% block title %}{{ deal.title }}{% endblock %}
+{% block content %}
+<div class="stack">
+  <section class="panel" aria-labelledby="check-h">
+    <div class="head"><div><h2 id="check-h">Profit check</h2><p class="sub">{% for item, quantity in pies %}{{ quantity }} × {{ item.name }}{{ " + " if not loop.last }}{% endfor %} · {{ day_names(deal) }}, {{ deal.starts_on | day }} – {{ deal.ends_on | day }}</p></div>
+      <span class="status {{ 'hit' if state == 'live' else 'warn' }}">{{ {"live": "✓ Live", "coming": "Starts soon", "draft": "Draft", "ended": "Ended"}[state] }}</span></div>
+    <div class="scroll"><table class="data">
+      <tr><th scope="col">One order</th><th scope="col">Deal</th><th scope="col">Full price</th></tr>
+      <tr><th scope="row">Customer pays</th><td>${{ check.price | dollars2 }}</td><td>${{ check.full_price | dollars2 }}</td></tr>
+      <tr><th scope="row">Food and boxes</th><td>${{ check.cost | dollars2 }}</td><td>${{ check.cost | dollars2 }}</td></tr>
+      <tr><th scope="row">Food cost</th><td><b>{{ check.percent }}%</b></td><td>{{ check.full_percent }}%</td></tr>
+      <tr><th scope="row">Left after food</th><td><b>{{ "−" if check.left < 0 }}${{ check.left | abs | dollars2 }}</b></td><td>${{ (check.full_price - check.cost) | dollars2 }}</td></tr>
+    </table></div>
+    {% if check.left < 0 %}<p class="message error">This deal costs more to make than it brings in.</p>
+    {% elif check.price >= check.full_price %}<p class="message error">This isn't cheaper than buying the pies at full price.</p>
+    {% else %}<p class="sub">Uses your latest ingredient prices. Labor and delivery aren't included.</p>{% endif %}
+    {% if state == "draft" %}<div class="buttons">
+      <form method="post" action="{{ url_for('pages.deal_go_live', deal_id=deal.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="checked" value="{{ check.stamp }}"><button class="act primary">Go live</button></form>
+      <a class="act" href="{{ url_for('pages.edit_deal', deal_id=deal.id) }}">Change</a>
+      <form method="post" action="{{ url_for('pages.deal_delete', deal_id=deal.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act danger">Delete draft</button></form></div>
+    {% else %}<p><b>{{ sold }}</b> sold so far.</p>{% endif %}
+    {% if state in ("live", "coming") %}<details><summary>End this deal</summary><p>It comes off your website now.</p>
+      <form method="post" action="{{ url_for('pages.deal_end', deal_id=deal.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act danger">Yes, end it</button></form></details>{% endif %}
+  </section>
+  <p><a href="{{ url_for('pages.deals') }}">All deals</a></p>
+</div>
+{% endblock %}

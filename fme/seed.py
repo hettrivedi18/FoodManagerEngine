@@ -3,6 +3,7 @@
     python -m fme.seed                         # 120 days of sales ending yesterday
     python -m fme.seed --reset                 # replace Pizzo's data
     python -m fme.seed --end-date 2026-12-22   # repeatable: same date, same data
+    python -m fme.seed --demo                  # the demo story: it is always 9:05 AM on Friday, Nov 20, 2026
 """
 import argparse
 import random
@@ -13,12 +14,14 @@ from sqlalchemy import delete, select
 
 from fme.costing import CHEESE, FLOUR, FLOUR_SHARE, YEAST
 from fme.db import admin_session, make_engine, shop_session
+from fme.forecast import retrain
 from fme.inventory import find_ingredient, packs_to_order, recipe_use
 from fme.models import (
-    Availability, Base, Bill, BillLine, Complaint, DailySale, Deal, DoughBatch, Event, Goal, Ingredient,
+    Availability, Base, Bill, BillLine, ClosedDay, Complaint, DailySale, Deal, DealSale, DoughBatch, Event, Goal, Ingredient,
     InventoryCount, MenuItem, Order, OrderLine, PriceHistory, Recipe, RecipeLine, Restaurant,
-    RestaurantSettings, Schedule, Shift, ShopOwned, StaffProfile, Supplier, User,
+    RestaurantSettings, Schedule, Shift, ShopOwned, StaffingRule, StaffProfile, Supplier, User,
 )
+from fme.morning import run_morning_check
 from fme.ny_rules import install
 from fme.requests import ask_pay_advance, ask_time_off, call_in_sick
 from fme.schedule import monday_of
@@ -30,6 +33,9 @@ HISTORY_DAYS = 120
 # The last 120 days may not include a Super Bowl, so the two weeks around the
 # most recent one are always added.
 SUPER_BOWL_BLOCK = (date(2026, 2, 2), date(2026, 2, 15))
+
+# --demo: tonight's dough is for Sunday's Bills game. In UTC; Buffalo is 5 hours behind.
+DEMO_NOW = datetime(2026, 11, 20, 14, 5)
 
 # Placeholder: Erie County, NY rate. Left unconfirmed so the manager must check it.
 PLACEHOLDER_TAX_RATE = Decimal("0.0875")
@@ -86,7 +92,8 @@ PIES = [  # name, size, dough oz, sauce oz, mozzarella oz, pepperoni oz, menu pr
 
 WEEKDAY_FACTOR = [0.75, 0.80, 0.85, 0.95, 1.50, 1.45, 1.05]  # Monday first
 
-# (date, name, kind, large pie factor, medium pie factor)
+# (date, name, kind, large pie factor, medium pie factor). Holidays only shape the sales here:
+# the app gets them from fme/events.py.
 # Bills home dates: https://www.buffalobills.com/news/buffalo-bills-schedule-2026
 # The final home game (Jets) had no date when this was written.
 EVENTS = [
@@ -99,7 +106,7 @@ EVENTS = [
     (date(2026, 10, 31), "Halloween", "holiday", 1.35, 1.25),
     (date(2026, 11, 1), "Bills home game vs. Ravens", "game", 1.4, 1.15),
     (date(2026, 11, 22), "Bills home game vs. Dolphins", "game", 1.4, 1.15),
-    (date(2026, 11, 25), "Thanksgiving Eve", "holiday", 1.5, 1.3),
+    (date(2026, 11, 25), "Thanksgiving Eve", "custom", 1.5, 1.3),
     (date(2026, 11, 26), "Thanksgiving", "holiday", 0.4, 0.4),
     (date(2026, 11, 26), "Bills home game vs. Chiefs", "game", 1.4, 1.15),
     (date(2026, 12, 19), "Bills home game vs. Bears", "game", 1.4, 1.15),
@@ -114,6 +121,13 @@ DEALS = [  # title, pie, quantity, price in cents, weekday, first and last day b
     ("Medium Monday: 2 medium cheese for $22", "Medium cheese", 2, 2200, 0, 90, 63, 1.8),
     ("Tuesday large cheese for $14.99", "Large cheese", 1, 1499, 1, 48, 21, 1.5),
 ]
+
+# The demo's live deal, from 5 days before the demo date to that Sunday, with orders sold per day so far.
+DEMO_DEAL = ("Family night: 2 large cheese for $28", "Large cheese", 2, 2800, (6, 5, 7, 6, 8))
+DEMO_LIFT = 1.25
+DEAL_SHARE = 0.6  # of a past deal's pies on its days, how many were sold as the deal
+
+STAFFING = [("pizza_maker", 1, 200), ("oven", 1, 130), ("driver", 1, 60)]  # job, at least, pies per person
 
 # Counted after closing on the last day of sales. Mozzarella is worked out in _fill_kitchen.
 COUNTS = [(FLOUR, 61), ("Pizza sauce", 2600), ("Pepperoni", 50), ("Chicken wings", 40),
@@ -140,7 +154,7 @@ def sales_dates(end_date):
     return sorted(days)
 
 
-def pies_sold(day, pie, size, usual, end_date):
+def pies_sold(day, pie, size, usual, end_date, demo=False):
     factor = WEEKDAY_FACTOR[day.weekday()]
     for event_date, _, _, large, medium in EVENTS:
         if event_date == day:
@@ -148,6 +162,8 @@ def pies_sold(day, pie, size, usual, end_date):
     for _, deal_pie, _, _, weekday, first, last, boost in DEALS:
         if pie == deal_pie and day.weekday() == weekday and last <= (end_date - day).days <= first:
             factor *= boost
+    if demo and pie == DEMO_DEAL[1] and (end_date - day).days < len(DEMO_DEAL[4]):
+        factor *= DEMO_LIFT
     # Seeded per day and pie, so a day's noise never depends on the other days.
     noise = random.Random(f"{SEED}:{day}:{pie}").gauss(1, 0.07)
     return max(0, round(usual * factor * noise))
@@ -161,7 +177,7 @@ def _clear(session):
     session.expire_all()
 
 
-def _fill(session, end_date):
+def _fill(session, end_date, demo=False):
     days = sales_dates(end_date)
 
     def save(*rows):
@@ -170,6 +186,7 @@ def _fill(session, end_date):
 
     save(RestaurantSettings(
         sales_tax_rate=PLACEHOLDER_TAX_RATE, time_zone="America/New_York", wage_region="upstate",
+        demo_now=DEMO_NOW if demo else None,
     ))
     maria = User(email="maria@pizzo.example", name=MANAGER, role="manager")
     save(maria)
@@ -211,19 +228,39 @@ def _fill(session, end_date):
         save(menu[name])
         save(*(
             DailySale(menu_item_id=menu[name].id, sold_on=day,
-                      quantity=pies_sold(day, name, size, usual, end_date))
+                      quantity=pies_sold(day, name, size, usual, end_date, demo))
             for day in days
         ))
 
-    save(*(Event(name=name, kind=kind, event_date=day) for day, name, kind, _, _ in EVENTS))
-    save(*(
+    save(*(Event(name=name, kind=kind, event_date=day) for day, name, kind, _, _ in EVENTS
+           if kind != "holiday"))
+    past = [
         Deal(
             title=title, items=[{"menu_item_id": menu[pie].id, "quantity": quantity}],
             price_cents=price, weekdays=[weekday], status="ended",
             starts_on=end_date - timedelta(days=first), ends_on=end_date - timedelta(days=last),
         )
         for title, pie, quantity, price, weekday, first, last, _ in DEALS
-    ))
+    ]
+    save(*past)
+    for deal in past:
+        [line] = deal.items
+        for sale in session.scalars(select(DailySale).where(
+                DailySale.menu_item_id == line["menu_item_id"],
+                DailySale.sold_on.between(deal.starts_on, deal.ends_on))).all():
+            if sale.sold_on.weekday() in deal.weekdays:
+                save(DealSale(deal_id=deal.id, sold_on=sale.sold_on,
+                              quantity=int(sale.quantity * DEAL_SHARE) // line["quantity"]))
+    save(*(StaffingRule(job=job, minimum=least, pies_per_person=pies) for job, least, pies in STAFFING))
+    if demo:
+        title, pie, quantity, price, sold = DEMO_DEAL
+        today = end_date + timedelta(days=1)
+        deal = Deal(title=title, items=[{"menu_item_id": menu[pie].id, "quantity": quantity}], price_cents=price,
+                    weekdays=list(range(7)), status="live", starts_on=today - timedelta(days=len(sold)),
+                    ends_on=today + timedelta(days=2))
+        save(deal, ClosedDay(day=date(2026, 12, 25), reason="Christmas Day"))
+        save(*(DealSale(deal_id=deal.id, sold_on=deal.starts_on + timedelta(days=n), quantity=count)
+               for n, count in enumerate(sold)))
 
     _fill_kitchen(session, end_date, stock, save)
     _fill_schedule(session, end_date + timedelta(days=1), save)
@@ -331,8 +368,13 @@ def _fill_schedule(session, today, save):
     ask_pay_advance(session, staff["Marcus Lee"], 10_000, "Car repair.")
 
 
-def seed(engine, end_date=None, reset=False):
-    """Create Pizzo and return its id. All or nothing: an error changes nothing."""
+def seed(engine, end_date=None, reset=False, demo=False):
+    """Create Pizzo and return its id. All or nothing: an error changes nothing.
+
+    `demo` fixes the shop's clock at DEMO_NOW and runs that morning's retrain and Morning Check.
+    """
+    if demo:
+        end_date = DEMO_NOW.date() - timedelta(days=1)
     end_date = end_date or date.today() - timedelta(days=1)
     with engine.begin() as connection:
         with admin_session(connection) as admin:
@@ -347,7 +389,10 @@ def seed(engine, end_date=None, reset=False):
             shop_id = shop.id
             with shop_session(connection, shop_id) as session:
                 _clear(session)
-                _fill(session, end_date)
+                _fill(session, end_date, demo)
+                if demo:
+                    retrain(session, DEMO_NOW.date())
+                    run_morning_check(session, DEMO_NOW.date())
                 session.commit()
             admin.commit()
     return shop_id
@@ -355,11 +400,13 @@ def seed(engine, end_date=None, reset=False):
 
 def main():
     parser = argparse.ArgumentParser(description="Create the Pizzo demo shop.")
-    parser.add_argument("--end-date", type=date.fromisoformat, help="last day of sales (default: yesterday)")
+    when = parser.add_mutually_exclusive_group()
+    when.add_argument("--end-date", type=date.fromisoformat, help="last day of sales (default: yesterday)")
+    when.add_argument("--demo", action="store_true", help="fix the shop's clock at 9:05 AM on Nov 20, 2026")
     parser.add_argument("--reset", action="store_true", help="replace all of Pizzo's existing data")
     args = parser.parse_args()
     engine = make_engine()
-    seed(engine, args.end_date, args.reset)
+    seed(engine, args.end_date, args.reset, args.demo)
     print(f"Pizzo is ready in {engine.url.render_as_string(hide_password=True)}")
 
 

@@ -202,7 +202,7 @@ Every table except `settings` has `restaurant_id`.
 | **G. Forecast tab** | Sales history upload, day forecast, week forecast, accuracy (details below) | Known history gives a known day and week forecast; staff get 403 on Forecast |
 | **H. Demo** | README with screenshots, 60-second video | A stranger runs it in 5 minutes |
 
-### Phase F: details
+### Phase F: details (built)
 - **Deal prices:** once deals exist, sales and food cost use the actual deal price for deal orders, not the full menu price. Test with *"2 large pepperoni for $30"*: sales $30.00, food cost 27.1%.
 - **Missing data:** the Morning Check flags *"No sales entered for yesterday"* and *"No inventory count since X"*.
 - **Closed days:** restaurants can mark closed days (e.g. Christmas). Closed days need no dough plan and aren't zero-sales days for the forecast.
@@ -227,12 +227,15 @@ New sidebar section "Forecast" (manager only), with three views:
 - Compared with the same week last year (if history exists) and last week.
 - "Busiest day" and "slowest day" called out in one sentence.
 
+**Setup: holidays closed**
+- During setup, ask the shop which holidays it's closed (Christmas, Thanksgiving, etc.) and save them as closed days.
+
 **Always show**
 - Accuracy: last 7 days forecast vs actual, as % accuracy.
 - Cold start: under 6 weeks of data, use day-of-week averages and show *"Learning: X of 6 weeks of data"*.
 - Model: baseline vs gradient boosting, best by MAE on the most recent 4 weeks, retrained nightly after sales are entered.
 
-**Tests:** known history gives a known day and week forecast, ingredient math from forecast matches recipe cards, cold start path, accuracy calculation, CSV validation, staff get 403 on Forecast.
+**Tests:** known history gives a known day and week forecast, ingredient math from forecast matches recipe cards, cold start path, accuracy calculation, CSV validation, holidays picked in setup become closed days, staff get 403 on Forecast.
 
 ---
 

@@ -19,6 +19,7 @@ from werkzeug.exceptions import HTTPException
 
 from fme.db import make_engine
 from fme.mail import BACKENDS
+from fme.shop import demo_day
 from fme.web.nav import nav_for
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -62,7 +63,9 @@ def load_config():
 
 
 def create_app():
-    from fme.web import auth, buying, feedback, forms, kitchen, pages, portal, team  # noqa: F401 (some only add routes)
+    from fme.web import (  # noqa: F401 (some only add routes)
+        auth, buying, deals, events, feedback, forms, kitchen, pages, portal, public, team,
+    )
 
     app = Flask(__name__, static_folder=ROOT / "static", static_url_path="/static")
     auth.public(app.view_functions["static"])
@@ -75,13 +78,14 @@ def create_app():
     auth.init_app(app)
     app.register_blueprint(auth.bp)
     app.register_blueprint(pages.bp)
+    app.register_blueprint(public.bp)
     app.jinja_env.filters.update(forms.FILTERS)
 
     @app.context_processor
     def add_navigation():
         if not current_user.is_authenticated:
             return {}
-        return {**nav_for(current_user.role), "waiting": team.badges()}
+        return {**nav_for(current_user.role), "waiting": team.badges(), "demo_day": demo_day(g.db)}
 
     @app.errorhandler(HTTPException)
     def show_error(error):

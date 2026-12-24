@@ -2,8 +2,8 @@
 {% block title %}Notifications{% endblock %}
 {% block content %}
 <div class="stack"><section class="panel">
-  {% if waiting.notifications %}<form method="post" action="{{ url_for('pages.read_notifications') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act">Mark all read</button></form>{% endif %}
+  {% if rows | rejectattr("0.read_at") | list %}<form method="post" action="{{ read_url }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act">Mark all read</button></form>{% endif %}
   <ul class="rows">{% for row, when in rows %}<li><div>{% if not row.read_at %}<span class="status warn">New</span> {% endif %}{{ row.message }}<small>{{ when | moment }}</small></div></li>
-    {% else %}<li>Nothing yet. Schedule changes and answers to your requests show up here.</li>{% endfor %}</ul>
+    {% else %}<li>Nothing yet. {{ "Your morning briefs show up here." if current_user.role == "manager" else "Schedule changes and answers to your requests show up here." }}</li>{% endfor %}</ul>
 </section></div>
 {% endblock %}

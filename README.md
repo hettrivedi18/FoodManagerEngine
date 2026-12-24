@@ -6,13 +6,14 @@ This is the V1 foundation of a longer-term project: **MISE — Restaurant Intell
 
 ## What it does
 
-Food Manager Engine exposes four tools over the Model Context Protocol:
+Food Manager Engine exposes five tools over the Model Context Protocol:
 
 | Tool | Description |
 |---|---|
 | `get_inventory()` | Returns current stock levels for all inventory items (name, quantity, unit, expiry date). |
 | `check_waste_risk()` | Identifies inventory items likely to expire within the next 3 days. |
 | `predict_demand(date)` | Predicts expected demand per item for a given date, using a linear regression model trained per item on historical sales data. |
+| `get_morning_brief()` | Returns v2's latest saved Morning Brief for the shop named in `MCP_SHOP_SLUG`. Read-only. |
 | `recommend_order(date)` | Combines predicted demand, current stock, and waste risk to recommend purchase quantities per item. |
 
 Any MCP client (Claude Desktop, a custom agent, etc.) can connect to this server, discover these tools automatically, and call them based on natural-language requests — e.g. "what should I order this week?" → Claude calls `recommend_order`.
@@ -32,6 +33,21 @@ Any MCP client (Claude Desktop, a custom agent, etc.) can connect to this server
 - **ISO date format (`YYYY-MM-DD`) used throughout.** This format sorts correctly under plain string comparison (`<=`, `>=`), so date-range queries in SQL don't require special date parsing.
 - **Parameterized SQL queries everywhere.** All queries use `?` placeholders rather than string interpolation, to prevent SQL injection — especially relevant here since MCP tool arguments are effectively untrusted external input, similar to a public API endpoint.
 - **`recommend_order` treats waste-risk as informational, not a math adjustment.** Underordering (stockout) is treated as a worse failure mode for a restaurant than slight overstock, so waste-risk items are still ordered based on full predicted demand, with waste-risk surfaced as a separate flag for the manager to act on manually. This is a deliberate V1 simplification pending real manager feedback (see Future Work).
+
+## v2: Pizzo's forecast
+
+v2 (`fme/`) forecasts each pie by item and size. Two models are trained on everything but the last 4 weeks, then scored on those 4 weeks. The one with the lower mean absolute error (MAE) is used, and the comparison runs again every night.
+
+MAE in pies per day on the demo shop (`python -m fme.seed --demo`, tested on Oct 23 to Nov 19, 2026):
+
+| Pie | Linear (v1's weekday/weekend model) | Gradient boosting | Used |
+|---|---|---|---|
+| Large cheese | 7.07 | **2.47** | Boosting |
+| Large pepperoni | 10.65 | **3.56** | Boosting |
+| Medium cheese | 3.21 | **0.86** | Boosting |
+| Medium pepperoni | 3.76 | **1.44** | Boosting |
+
+The demo's sales are generated from weekday, event and deal effects plus noise, which are the inputs boosting gets. Real shops will see larger errors. With under 6 weeks of sales, the forecast is the average for that weekday.
 
 ## Why MCP instead of a traditional REST API?
 

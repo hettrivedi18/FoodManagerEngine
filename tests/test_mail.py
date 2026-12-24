@@ -1,4 +1,5 @@
 import smtplib
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -49,7 +50,8 @@ class NowThread:
 
 @pytest.fixture
 def smtp(app, monkeypatch):
-    monkeypatch.setattr(mail.threading, "Thread", NowThread)
+    # Only for mail.py: the rate limiter needs real threads for its timer.
+    monkeypatch.setattr(mail, "threading", SimpleNamespace(Thread=NowThread))
     app.config.update(MAIL_BACKEND="smtp", SMTP_HOST="mail.example", SMTP_PORT=587,
                       SMTP_USER="u", SMTP_PASSWORD="p", SMTP_FROM="shop@pizzo.example")
 

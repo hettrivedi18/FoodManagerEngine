@@ -6,6 +6,7 @@ from decimal import Decimal
 from sqlalchemy import select
 
 from fme.costing import dough_cost, exact_cost, round_half_up
+from fme.deals import discounts
 from fme.models import GOAL_METRICS, DailySale, DoughBatch, Goal, MenuItem, Recipe
 from fme.pay import labor_cost
 from fme.shop import Problem, now_utc
@@ -20,14 +21,14 @@ def sold(session, first, last):
             session.scalars(select(DailySale).where(DailySale.sold_on.between(first, last)))]
 
 
-def sales_dollars(pies):
-    """At menu prices, before tax and deals."""
-    return sum((Decimal(item.price_cents) * quantity / 100 for item, quantity in pies), Decimal(0))
+def sales_dollars(pies, discount=0):
+    """Before tax. `discount` is what deals took off the menu prices, from discounts()."""
+    return sum((Decimal(item.price_cents) * quantity / 100 for item, quantity in pies), Decimal(0)) - discount
 
 
-def food_cost_percent(pies):
+def food_cost_percent(pies, discount=0):
     """Recipe cost of the pies sold, at the latest prices, as a percentage of sales. None with no sales."""
-    sales = sales_dollars(pies)
+    sales = sales_dollars(pies, discount)
     if not sales:
         return None
     return round_half_up(sum(exact_cost(item.recipe) * quantity for item, quantity in pies) / sales * 100, 1)
@@ -81,15 +82,17 @@ def results(session, today):
             continue
         first = last if goal.period == "day" else today - timedelta(days=7)
         if metric == "labor_cost_pct":
-            cost = labor_cost(session, first, last, now_utc())
-            sales = sales_dollars(sold(session, first, last))
+            cost = labor_cost(session, first, last, now_utc(session))
+            sales = sales_dollars(sold(session, first, last), discounts(session, first, last))
             found.append(Result(goal, round_half_up(cost / sales * 100, 1)) if sales and cost is not None else
                          Result(goal, None, "No sales entered" if not sales else "No published shifts"))
         elif metric == "waste":
             found.append(Result(goal, waste_dollars(session, first, last)))
         else:
-            pies = sold(session, first, last)
-            value = food_cost_percent(pies) if metric == "food_cost_pct" else sales_dollars(pies) if pies else None
+            pies, discount = sold(session, first, last), discounts(session, first, last)
+            value = None
+            if pies:
+                value = (food_cost_percent if metric == "food_cost_pct" else sales_dollars)(pies, discount)
             found.append(Result(goal, value, "" if value is not None else "No sales entered"))
     return found
 

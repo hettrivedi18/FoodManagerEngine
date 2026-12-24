@@ -36,7 +36,7 @@ def coming_shifts(profile):
     """Published shifts that haven't ended."""
     return g.db.scalars(
         select(Shift).join(Schedule, Schedule.id == Shift.schedule_id)
-        .where(Schedule.status == "published", Shift.staff_profile_id == profile.id, Shift.ends_at > now_utc())
+        .where(Schedule.status == "published", Shift.staff_profile_id == profile.id, Shift.ends_at > now_utc(g.db))
         .order_by(Shift.starts_at)).all()
 
 
@@ -89,8 +89,8 @@ def my_requests_page(profile, **_):
     return render_template(
         "my_requests.html", mine=mine, asked=request_rules.asked_of(g.db, profile), names=names,
         coworkers={key: name for key, name in names.items() if key != profile.id},
-        shifts=[(shift.id, describe(g.db, shift)) for shift in coming_shifts(profile) if shift.starts_at > now_utc()],
-        sick_minutes=sick_balance(g.db, profile, now_utc()), summary=lambda ask: request_rules.summary(g.db, ask),
+        shifts=[(shift.id, describe(g.db, shift)) for shift in coming_shifts(profile) if shift.starts_at > now_utc(g.db)],
+        sick_minutes=sick_balance(g.db, profile, now_utc(g.db)), summary=lambda ask: request_rules.summary(g.db, ask),
         describe=lambda ask: describe(g.db, ask.shift), who=lambda ask: names.get(ask.staff_profile_id, "A coworker"))
 
 
@@ -111,7 +111,7 @@ def my_requests(profile):
 @forms.or_show(my_requests_page)
 def call_in_sick(profile):
     request_rules.call_in_sick(g.db, profile, forms.chosen(Shift, "shift_id", "a shift"),
-                               forms.text("details", 500), now_utc())
+                               forms.text("details", 500), now_utc(g.db))
     return back_to_requests("Your manager can see you're sick and will find cover. Feel better.")
 
 
@@ -131,7 +131,7 @@ def ask_time_off(profile):
 def ask_swap(profile):
     request_rules.ask_swap(
         g.db, profile, forms.chosen(Shift, "shift_id", "a shift"),
-        forms.chosen(StaffProfile, "coworker_id", "a coworker"), forms.text("details", 500), now_utc())
+        forms.chosen(StaffProfile, "coworker_id", "a coworker"), forms.text("details", 500), now_utc(g.db))
     return back_to_requests("Swap requested. Your coworker answers first, then your manager.")
 
 
@@ -152,7 +152,7 @@ def answer_swap(profile, request_id):
     if found.coworker_id != profile.id:
         abort(404)
     agree = request.form.get("answer") == "yes"
-    request_rules.answer_swap(g.db, profile, found, agree, now_utc())
+    request_rules.answer_swap(g.db, profile, found, agree, now_utc(g.db))
     return back_to_requests("Thanks. Your manager decides next." if agree else "Thanks. We told them you can't.")
 
 
@@ -176,7 +176,7 @@ def my_hours(profile):
     week = find_week(g.db, monday)
     mine = week_shifts(g.db, monday, Shift.staff_profile_id == profile.id) \
         if week and week.status == "published" else []
-    ended = [shift for shift in mine if (shift.sent_home_at or shift.ends_at) <= now_utc()]
+    ended = [shift for shift in mine if (shift.sent_home_at or shift.ends_at) <= now_utc(g.db)]
     sick = sum(call.sick_minutes for call in sick_calls(
         g.db, Request.staff_profile_id == profile.id,
         Request.starts_on.between(monday, min(monday + timedelta(days=6), shop_today(g.db)))))
@@ -193,7 +193,7 @@ def my_hours(profile):
         shifts=[(cell(shift), block(g.db, shift).minutes, shift in ended) for shift in mine],
         worked=worked([block(g.db, shift) for shift in ended]), pay=pay(ended),
         planned=pay(mine) if len(mine) > len(ended) else None, sick_used=sick, sick_paid=paid,
-        sick_left=sick_balance(g.db, profile, now_utc()), wage=profile.hourly_wage_cents, note=NOTE)
+        sick_left=sick_balance(g.db, profile, now_utc(g.db)), wage=profile.hourly_wage_cents, note=NOTE)
 
 
 @bp.get("/documents")
@@ -211,12 +211,18 @@ def my_document(profile, document_id):
     return send_document(document)
 
 
+def notification_rows():
+    """The logged-in person's own, newest first, with the time on the shop's clock."""
+    rows = g.db.scalars(select(Notification).where(Notification.user_id == current_user.id)
+                        .order_by(Notification.id.desc()).limit(50)).all()
+    return [(row, to_local(g.db, row.created_at)) for row in rows]
+
+
 @bp.get("/notifications")
 @role_required("staff")
 def notifications():
-    rows = g.db.scalars(select(Notification).where(Notification.user_id == current_user.id)
-                        .order_by(Notification.id.desc()).limit(50)).all()
-    return render_template("notifications.html", rows=[(row, to_local(g.db, row.created_at)) for row in rows])
+    return render_template("notifications.html", rows=notification_rows(),
+                           read_url=url_for("pages.read_notifications"))
 
 
 @bp.post("/notifications/read")
