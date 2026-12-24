@@ -17,7 +17,11 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements.txt
-      - run: pytest -q
+      # "::notice::" shows a line on the run's public page. `shell: bash` keeps a failure a failure despite the pipe.
+      - run: |
+          pytest -q | tee result.txt
+          echo "::notice title=Tests::$(tail -n 1 result.txt)"
+        shell: bash
 
   # Installs and starts the public demo the way Render does, and prints its memory use on Linux.
   public-demo:
@@ -32,4 +36,7 @@ jobs:
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements-web.txt
       - run: python -m scripts.build_demo
-      - run: python -m scripts.check_demo
+      - run: |
+          python -m scripts.check_demo | tee result.txt
+          echo "::notice title=Memory on Linux::$(grep 'at most' result.txt)"
+        shell: bash
