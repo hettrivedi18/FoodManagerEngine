@@ -64,7 +64,7 @@ def load_config():
 
 def create_app():
     from fme.web import (  # noqa: F401 (some only add routes)
-        auth, buying, deals, events, feedback, forms, kitchen, pages, portal, public, team,
+        auth, buying, deals, events, feedback, forecast, forms, kitchen, pages, portal, public, team,
     )
 
     app = Flask(__name__, static_folder=ROOT / "static", static_url_path="/static")

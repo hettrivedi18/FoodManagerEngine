@@ -2,7 +2,7 @@
 from conftest import END_DATE, MANAGER, STAFF
 from fme.db import admin_session
 from fme.models import (
-    Bill, Complaint, Deal, Document, DoughBatch, MorningBrief, Order, Request, Schedule, Shift,
+    Bill, Complaint, Deal, Document, DoughBatch, MorningBrief, Order, Request, SalesUpload, Schedule, Shift,
     StaffProfile, Supplier, utcnow,
 )
 
@@ -37,7 +37,9 @@ def test_logged_out_visitors_only_reach_public_pages(app, client):
 def test_staff_are_blocked_from_manager_pages(app, log_in):
     sam = log_in(STAFF)
     checked = list(visits(app, PUBLIC | ANY_USER | STAFF_ONLY))
-    assert {endpoint for endpoint, *_ in checked} >= {"pages.today", "pages.staff", "pages.invite", "pages.staff_link"}
+    assert {endpoint for endpoint, *_ in checked} >= {
+        "pages.today", "pages.staff", "pages.invite", "pages.staff_link", "pages.forecast", "pages.forecast_week",
+        "pages.sales_upload", "pages.upload_sales", "pages.sales_preview", "pages.save_sales_upload", "pages.save_holidays"}
     for endpoint, method, path in checked:
         assert sam.open(path, method=method).status_code == 403, endpoint
 
@@ -126,3 +128,16 @@ def test_another_shops_staff_records_are_not_found(engine, log_in, other_shop):
     assert sam.get(f"/documents/{file_id}").status_code == 404
     for path in (f"/my-requests/{ask_id}/answer", f"/my-requests/{ask_id}/cancel"):
         assert sam.post(path).status_code == 404, path
+
+
+def test_another_shops_sales_upload_is_not_found(engine, log_in, other_shop):
+    with admin_session(engine) as session:
+        theirs = SalesUpload(restaurant_id=other_shop[0], user_id=other_shop[1], matching=[],
+                             content="date,item,size,quantity\n2026-12-01,Theirs,Large,5\n")
+        session.add(theirs)
+        session.commit()
+        upload_id = theirs.id
+    maria = log_in(MANAGER)
+    assert maria.get(f"/forecast/upload/{upload_id}").status_code == 404
+    for path in (f"/forecast/upload/{upload_id}", f"/forecast/upload/{upload_id}/delete"):
+        assert maria.post(path).status_code == 404, path

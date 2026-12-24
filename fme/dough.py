@@ -26,14 +26,26 @@ def ball_weights(session):
     return dict(session.execute(select(Recipe.size, Recipe.dough_ball_oz)).all())
 
 
+def night_for(day, closed):
+    """The night a day's dough is made, or None if the shop is closed on all of them."""
+    return next((night for n in NIGHTS if (night := day - timedelta(days=n)) not in closed), None)
+
+
 def days_covered(closed, today):
     """The days tonight's dough is for: usually the day after tomorrow. When the shop is closed on the
     night a day's dough is normally made, another night takes it over. `closed` holds closed dates."""
     if today in closed:
         return []
     days = [today + timedelta(days=n) for n in range(1, GOOD_FOR_DAYS + 1)]
-    return [day for day in days if day not in closed and today == next(
-        (night for n in NIGHTS if (night := day - timedelta(days=n)) not in closed), None)]
+    return [day for day in days if day not in closed and today == night_for(day, closed)]
+
+
+def made_on(session, day):
+    """Balls already made that night, by size."""
+    made = dict.fromkeys(SIZES, 0)
+    for batch in session.scalars(select(DoughBatch).where(DoughBatch.made_on == day)):
+        made[batch.size] += batch.balls
+    return made
 
 
 @dataclass
@@ -94,13 +106,11 @@ def dough_plan(session, today):
 
     def all_of(name):
         return list(dict.fromkeys(text for result in expected.values() for text in getattr(result, name)))
-    made = dict.fromkeys(SIZES, 0)
-    for batch in session.scalars(select(DoughBatch).where(DoughBatch.made_on == today)):
-        made[batch.size] += batch.balls
     flour = find_ingredient(session, FLOUR)
     plan = DoughPlan(
         usual_day=usual_day, days=days, closed=reason, why=all_of("why"), not_counted=all_of("not_counted"),
-        balls={size: sum(each[size] for each in sizes) for size in SIZES}, made=made, missing=all_of("missing"),
+        balls={size: sum(each[size] for each in sizes) for size in SIZES}, made=made_on(session, today),
+        missing=all_of("missing"),
         weights=ball_weights(session),
         flour=flour, flour_need=Decimal(0), flour_have=None, packs=0)
     plan.flour_need = flour_needed(plan.to_make, plan.weights)

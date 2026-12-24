@@ -27,7 +27,7 @@ python -m fme.set_password maria@pizzo.example       # set a manager's password;
 flask --app fme.web run -p 5001                      # v2 web app at http://127.0.0.1:5001
 python -m fme.scheduler                              # nightly retrain and 9 AM Morning Check; run one copy
 MCP_SHOP_SLUG=pizzo python server.py                 # lets get_morning_brief read that shop from pizzo.db
-alembic revision --autogenerate --rev-id 0007 -m "what changed"   # after editing fme/models.py; review the result
+alembic revision --autogenerate --rev-id 0008 -m "what changed"   # after editing fme/models.py; review the result
 
 pytest                                               # all tests
 pytest tests/test_costing.py::test_cost_table        # one test
@@ -52,7 +52,7 @@ async with Client(server.mcp) as c:
 
 ## v2: `fme/`
 
-v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.md`. Phases A (models, scoping, costing, seed data), B (login, roles, invites, password resets, audit log), C (web app shell), D (pizza core), E (staff and scheduling) and F (forecast, deals, Morning Check) are in place. The only v1 code that uses `fme/` is the `get_morning_brief` tool in `server.py`.
+v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.md`. Phases A (models, scoping, costing, seed data), B (login, roles, invites, password resets, audit log), C (web app shell), D (pizza core), E (staff and scheduling), F (forecast, deals, Morning Check) and G (Forecast tab) are in place. The only v1 code that uses `fme/` is the `get_morning_brief` tool in `server.py`.
 
 - **Restaurant scoping (`fme/db.py`):** app code must use `shop_session(engine, restaurant_id)`. It filters every ORM read, update and delete, fills in `restaurant_id` on new rows, and raises `ScopeError` for raw SQL, Core and bulk statements it can't filter. Don't work around it with `session.connection()`. `admin_session` is unfiltered and only for work that spans restaurants.
 - **New tables** inherit `ShopOwned` and list their foreign keys in `links`, which adds `restaurant_id` to each key so rows can't point at another shop. `settings` is the only shared table and holds global rules such as NY labor law; per-shop values (tax rate, time zone, wage region) go in `restaurant_settings`. Only `admin_session` or a migration can write to `settings`. A tax rate with no `sales_tax_confirmed_at` is a placeholder.
@@ -84,7 +84,7 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 - **Change shifts only through `schedule.py`**: it notifies people, closes swaps and settles sick calls. Staff see published weeks only.
 - **Sick calls** take effect at once and can't be denied. Swaps need the coworker's yes, then the manager's.
 - **Portal views** use `@staff_view`, which passes the person's own profile. Check that a row belongs to that profile, because `forms.find` only checks the shop.
-- **Documents** are stored in the database, unencrypted, and always sent as downloads. Only the upload route may exceed the app's 64 KB form limit.
+- **Documents** are stored in the database, unencrypted, and always sent as downloads. Only the document and sales uploads may exceed the app's 64 KB form limit (`allow_uploads()` in `team.py`).
 - **Template name `waiting`** is the badge counts on every page, so don't pass a value with that name.
 - Tests build shifts with `add_shift()` from `conftest.py`.
 
@@ -100,6 +100,18 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 - **Public feed (`web/public.py`):** `/r/<slug>/deals.json` is open to anyone, so add nothing private. `deals-embed.js` runs on other people's sites: text only, never HTML.
 - **`get_morning_brief`** takes its shop from `MCP_SHOP_SLUG`, never from the caller, because the MCP server has no login.
 - **The seed** leaves Christmas open; only `--demo` closes it.
+
+### Forecast tab (Phase G)
+
+- **`outlook.py`** builds the Day and Week views on top of `forecast_days()`. It adds dollars, a range, ingredients, staff and accuracy, and never predicts pies itself.
+- **The week starts today**, so last week's same 7 days are complete. Last year is 364 days back, to keep weekdays aligned. Only days with sales on both sides are compared.
+- **Week flour** is for dough made on those 7 nights (days up to 9 ahead), not for the 7 days shown.
+- **Range:** 80% of the last 28 days, from `ItemHistory.tested()`, which learned only from earlier sales. While learning, it's the weekday's lowest and highest.
+- **Accuracy** forecasts each of the last 7 days again from only the sales before it. Forecasts aren't stored.
+- **Expected deal dollars** use `deal_share()`, the share of possible deal orders taken in the past. With none, they use menu prices and `full_price` names the deals.
+- **CSV upload (`sales_import.py`):** all or nothing. `preview()` holds every rule and `save()` runs it again. A changed item match shows a new preview before saving. The file's text is deleted from `sales_uploads` on save; the matching is kept for the next file.
+- **A pie missing from a day with other sales** is saved as 0, but never over a saved number. A day with no sales is left out, not saved as 0.
+- **Closed holidays:** `closed_holidays_through` is how far the shop's answer reaches. The question returns 30 days before that. Reopened days stay open.
 
 ### v2 web app: `fme/web/`
 

@@ -1,0 +1,9 @@
+{# How close the last 7 days' forecasts were. Needs `accuracy`. #}
+<section class="panel" aria-labelledby="accuracy-h">
+  <div class="head"><div><h2 id="accuracy-h">Accuracy, last 7 days</h2><p class="sub">Each day forecast again from only the sales before it.</p></div>
+    {% if accuracy %}<span class="figure">{{ accuracy.percent }}%</span>{% endif %}</div>
+  {% if accuracy %}<details><summary>Forecast vs. actual by day</summary>
+    <div class="scroll"><table class="data"><tr><th scope="col">Day</th><th scope="col">Forecast</th><th scope="col">Sold</th></tr>
+      {% for day, expected, sold in accuracy.days %}<tr><th scope="row">{{ day | day }}</th><td>{{ expected }}</td><td>{{ sold }}</td></tr>{% endfor %}</table></div></details>
+  {% else %}<p class="sub">Nothing to compare yet. It needs sales entered in the last 7 days and some before them.</p>{% endif %}
+</section>

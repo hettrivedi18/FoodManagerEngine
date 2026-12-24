@@ -4,16 +4,18 @@ NY holidays come from the `holidays` library and aren't stored. Managers add the
 """
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from functools import lru_cache
 
 import holidays
 from sqlalchemy import func, select
 
-from fme.models import ClosedDay, DailySale, Event
+from fme.models import ClosedDay, DailySale, Event, RestaurantSettings
 from fme.shop import Problem
 
 KIND_LABELS = {"holiday": "Holiday", "game": "Bills home game", "super_bowl": "Super Bowl", "custom": "Other event"}
+HOLIDAYS_FOR = timedelta(days=365)  # one answer about closed holidays covers a year
+ASK_AGAIN = timedelta(days=30)      # before it runs out, so the forecast never reaches an unanswered holiday
 NOT_FOR_PIZZA = {"Groundhog Day", "Susan B. Anthony Day"}
 
 
@@ -85,4 +87,34 @@ def close_day(session, day, reason):
     if session.scalar(select(DailySale.id).where(DailySale.sold_on == day, DailySale.quantity > 0).limit(1)):
         raise Problem("Pies were sold that day, so it can't be a closed day.")
     session.add(ClosedDay(day=day, reason=reason or "Closed"))
+    session.flush()
+
+
+# ---------- Which holidays the shop closes for ----------
+
+def ask_about_holidays(session, today):
+    """True during setup, and again when the last answer is about to run out."""
+    settings = session.scalar(select(RestaurantSettings))
+    if settings is None:
+        return False
+    through = settings.closed_holidays_through
+    return through is None or through < today + ASK_AGAIN
+
+
+def holiday_choices(today):
+    """{date: names} for the next 12 months."""
+    return {day: ", ".join(names) for year in (today.year, today.year + 1)
+            for day, names in sorted(ny_holidays(year).items()) if today <= day < today + HOLIDAYS_FOR}
+
+
+def close_holidays(session, days, today):
+    """Save the holidays picked as closed days. None picked is an answer too."""
+    choices = holiday_choices(today)
+    closed = closed_between(session, today, today + HOLIDAYS_FOR)
+    for day in sorted(set(days)):
+        if day not in choices:
+            raise Problem("Choose holidays from the list.")
+        if day not in closed:
+            close_day(session, day, choices[day])
+    session.scalar(select(RestaurantSettings)).closed_holidays_through = today + HOLIDAYS_FOR
     session.flush()

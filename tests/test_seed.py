@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 
 from conftest import END_DATE
 from fme.db import admin_session, shop_session
+from fme.events import ask_about_holidays
 from fme.inventory import cheese_check
 from fme.models import (
     DailySale, Deal, Event, Ingredient, MenuItem, Request, Restaurant, Schedule, StaffProfile, User,
@@ -126,6 +127,7 @@ def test_the_demo_tells_the_same_story_on_any_day(engine, monkeypatch):
         shop = seed(engine, reset=day > 0, demo=True)
         with shop_session(engine, shop) as session:
             assert shop_now(session) == datetime(2026, 11, 20, 9, 5)
+            assert not ask_about_holidays(session, date(2026, 11, 20))
             assert sorted(session.scalars(select(Schedule.status))) == ["draft"] + ["published"] * 5
             briefs.append([(entry["tone"], entry["title"], entry["text"])
                            for entry in find_brief(session, date(2026, 11, 20)).lines])

@@ -1,0 +1,57 @@
+{% extends "app.html" %}
+{% block title %}Forecast{% endblock %}
+{% block css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/forecast.css') }}">{% endblock %}
+{% block content %}
+{% set expected = found.expected %}
+<div class="stack">
+  {% include "_forecast_tabs.html" %}
+  <section class="panel" aria-labelledby="day-h">
+    <div class="head"><h2 id="day-h">{{ found.day.strftime("%A") }}, {{ found.day.strftime("%b") }} {{ found.day.day }}</h2>
+      <div class="buttons step">{% if before >= today %}<a class="act" href="{{ url_for('pages.forecast', day=before) }}">← {{ before.strftime("%a") }}</a>{% endif %}
+        {% if after <= last %}<a class="act" href="{{ url_for('pages.forecast', day=after) }}">{{ after.strftime("%a") }} →</a>{% endif %}</div></div>
+    <form class="inline" method="get" action="{{ url_for('pages.forecast') }}">
+      <div><label for="day">Another day</label><input id="day" name="day" type="date" value="{{ found.day }}" min="{{ today }}" max="{{ last }}" required></div><button class="act">Show</button></form>
+    {% if expected.closed %}<p class="big-note">Closed: {{ expected.closed }}. No pies and no dough needed.</p>
+    {% elif not expected.pies %}<p class="big-note">Not enough sales yet for a {{ found.day.strftime("%A") }}. <a href="{{ url_for('pages.sales_upload') }}">Upload past sales</a> to start.</p>
+    {% else %}
+    <div class="figures">
+      <div><span class="figure">{{ expected.total }}</span><small>pies{% if found.range %}, likely {{ found.range[0] }} to {{ found.range[1] }}{% endif %}</small></div>
+      <div><span class="figure">{{ dollars(found.money.sales) }}</span><small>sales before tax</small></div>
+    </div>
+    {% if not found.range %}<p class="sub">Too few past days for a likely range yet.</p>{% endif %}
+    {% if found.money.full_price %}<p class="sub">{{ found.money.full_price | join(", ") }} is counted at full menu prices, because there are no past deal orders to go by. Real sales will be lower.</p>{% endif %}
+    <h3>Why</h3>
+    <ul class="why">{% for reason in expected.why %}<li>{{ reason }}</li>{% endfor %}</ul>
+    {% if expected.not_counted %}<p class="sub">Not counted yet: {{ expected.not_counted | join(", ") }}.</p>{% endif %}
+    {% endif %}
+  </section>
+  {% if expected.pies %}
+  <section class="panel" aria-labelledby="pies-h">
+    <h2 id="pies-h">By pie</h2>
+    <div class="scroll"><table class="data"><tr><th scope="col">Pie</th><th scope="col">Pies</th></tr>
+      {% for item, count in found.items %}<tr><th scope="row">{{ item.name }}</th><td>{{ count }}</td></tr>{% endfor %}
+      {% for size, count in expected.sizes.items() if count %}<tr class="sum"><th scope="row">All {{ size }}</th><td>{{ count }}</td></tr>{% endfor %}</table></div>
+    <p class="sub">Each size is rounded up once, so it can differ by a pie or two from its rows.</p>
+    {% if expected.missing %}<p class="sub">Not included, too few sales so far: {{ expected.missing | join(", ") }}.</p>{% endif %}
+  </section>
+  <section class="panel" aria-labelledby="kitchen-h">
+    <h2 id="kitchen-h">What the kitchen needs</h2>
+    <p class="dough-line"><b>{{ expected.sizes.large }} large + {{ expected.sizes.medium }} medium dough balls.</b>
+      {% if not found.night %}The shop is closed on every night this dough could be made.
+      {% elif found.night < today %}Made {{ found.night | day }}.
+      {% elif found.night == today %}Make them tonight.
+      {% else %}Make them {{ found.night | day }}.{% endif %}</p>
+    <div class="scroll"><table class="data"><tr><th scope="col">Ingredient</th><th scope="col">Needed</th></tr>
+      <tr><th scope="row">Flour</th><td>{{ found.flour_lb }} lb</td></tr>
+      {% for ingredient, amount in found.needs.items() %}<tr><th scope="row">{{ ingredient.name }}</th><td>{% if ingredient.unit == "each" %}{{ amount | round(0, "ceil") | int }}{% else %}{{ amount | qty }} {{ ingredient.unit }}{% endif %}</td></tr>{% endfor %}</table></div>
+  </section>
+  <section class="panel" aria-labelledby="staff-h">
+    <div class="head"><h2 id="staff-h">Extra staff</h2><a class="link" href="{{ url_for('pages.schedule', week=found.day) }}">Schedule</a></div>
+    {% if found.staff %}<ul class="rows">{% for each in found.staff %}<li><div><b>+{{ each.extra }} {{ each.job | replace("_", " ") }}</b><small>{{ each.need }} needed, {{ each.planned }} on the schedule</small></div></li>{% endfor %}</ul>
+    {% elif staffing_set %}<p class="sub">✓ The schedule has enough people.</p>
+    {% else %}<p class="sub">Set how many pies each job can handle to get suggestions. <a href="{{ url_for('pages.staffing_rules') }}">People per job</a></p>{% endif %}
+  </section>
+  {% endif %}
+  {% include "_forecast_accuracy.html" %}
+</div>
+{% endblock %}

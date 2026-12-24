@@ -1,0 +1,37 @@
+/* The Forecast pages. */
+.views{display:flex;flex-wrap:wrap;gap:8px}
+.stack .learning{margin:0}
+.panel h3{font:800 16px/1.2 var(--head);margin:18px 0 4px}
+.panel h2 + .sub + .scroll,.panel h2 + .scroll{margin-top:12px}
+.step{margin:0}
+.sub + .snippet{margin-top:12px}
+.figures{display:flex;flex-wrap:wrap;gap:14px 36px;margin:18px 0 8px}
+.figure{font:800 36px/1 var(--head);color:var(--basil)}
+.figures small{display:block;color:var(--stone);margin-top:4px}
+.why{margin:0;padding-left:20px}
+.big-note,.dough-line{margin:16px 0 0}
+.data .sum th,.data .sum td{font-weight:700;background:var(--flour)}
+.takeaway{margin:0 0 14px;padding:12px 14px;background:var(--sky);border-radius:12px}
+.picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:0 18px;margin:12px 0}
+.picks .check{margin:0;font-weight:400}
+.picks small{display:block;color:var(--stone)}
+form.stack{margin:0}
+.rows li > label{margin:0;overflow-wrap:anywhere}
+
+/* one bar per day */
+.week{list-style:none;margin:0;padding:0}
+.week li{border-top:1px solid var(--line)}
+.week li:first-child{border-top:0}
+.week a{display:grid;grid-template-columns:104px minmax(0,1fr) 150px;gap:4px 14px;align-items:center;padding:12px 0;color:var(--ink);min-height:48px}
+.week a:hover .when{text-decoration:underline}
+.when{font-weight:700;white-space:nowrap}
+.track{height:22px;background:var(--flour);border-radius:6px}
+.track i{display:block;height:100%;border-radius:6px;background:var(--lake)}
+.count{text-align:right;white-space:nowrap}
+.none{grid-column:2 / -1;color:var(--stone)}
+.marks{grid-column:2 / -1;display:flex;flex-wrap:wrap;gap:6px}
+@media (max-width:760px){
+  .week a{grid-template-columns:92px minmax(0,1fr)}
+  .track{grid-column:1 / -1;grid-row:2;height:14px}
+  .marks{grid-column:1 / -1}
+}

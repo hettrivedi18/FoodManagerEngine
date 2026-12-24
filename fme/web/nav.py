@@ -26,6 +26,7 @@ class Section:
 
 SECTIONS = [
     Section("today", "/today", "Today", "today", "manager", tab="Today"),
+    Section("forecast", "/forecast", "Forecast", "chart", "manager"),
     Section("dough", "/dough", "Dough plan", "dough", "manager", tab="Dough"),
     Section("events", "/events", "Events", "today", "manager", title="Events & closed days"),
     Section("orders", "/orders", "Orders", "orders", "manager", tab="Orders"),

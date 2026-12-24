@@ -1,0 +1,17 @@
+{# Links between the three Forecast pages, the holiday question, and how far the forecast has learned. #}
+<nav class="views" aria-label="Forecast pages">
+  {% for name, label in (("forecast", "Day"), ("forecast_week", "Week"), ("sales_upload", "Upload history")) %}{% set path = url_for("pages." ~ name) %}
+  <a class="act{{ ' primary' if request.path == path }}" href="{{ path }}"{% if request.path == path %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+{% if learning is not none %}<p class="demo learning"><b>Learning: {{ learning }} of {{ needed_weeks }} weeks of data.</b> Until then it uses the average for each weekday.</p>{% endif %}
+{% if holidays %}
+<section class="panel" aria-labelledby="holidays-h">
+  <h2 id="holidays-h">Which holidays do you close for?</h2>
+  <p class="sub">Closed days get no forecast and no dough plan. This covers the next 12 months.</p>
+  <form method="post" action="{{ url_for('pages.save_holidays') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="picks">{% for day, names in holidays.items() %}
+      <label class="check"><input type="checkbox" name="holiday" value="{{ day }}"{{ " checked" if day in already_closed }}><span>{{ names }} <small>{{ day | day }}</small></span></label>{% endfor %}</div>
+    <button class="act primary">Save holidays</button>
+  </form>
+</section>
+{% endif %}

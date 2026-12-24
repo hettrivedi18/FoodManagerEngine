@@ -168,14 +168,44 @@ def save_deal_sales(session, day, quantities):
     session.flush()
     sold = dict(session.execute(
         select(DailySale.menu_item_id, DailySale.quantity).where(DailySale.sold_on == day)).all())
+    check_deal_pies(session, deal_sales(session, day), sold)
+
+
+def check_deal_pies(session, orders, sold):
+    """One day's deal orders ({deal id: orders}) can't hold more pies than were sold ({menu item id: pies})."""
     in_deals = defaultdict(int)
-    for deal_id, quantity in deal_sales(session, day).items():
+    for deal_id, quantity in orders.items():
         for item, count in pies(session, session.get(Deal, deal_id)):
             in_deals[item] += count * quantity
     for item, count in in_deals.items():
         if count > sold.get(item.id, 0):
             raise Problem(f"The deals sold include {count} {item.name}, but only {sold.get(item.id, 0)} were sold. "
                           "Pies sold must include the pies in deals.")
+
+
+def deal_share(session, before):
+    """Of the orders a deal could have been, how many were, on past days with deal orders. None without any."""
+    rows = session.scalars(select(DealSale).where(DealSale.sold_on < before)).all()
+    if not rows:
+        return None
+    sold = {(sale.sold_on, sale.menu_item_id): sale.quantity for sale in session.scalars(
+        select(DailySale).where(DailySale.sold_on.in_({row.sold_on for row in rows})))}
+    possible = sum(min(sold.get((row.sold_on, line["menu_item_id"]), 0) // line["quantity"]
+                       for line in session.get(Deal, row.deal_id).items) for row in rows)
+    return min(Decimal(sum(row.quantity for row in rows)) / possible, Decimal(1)) if possible else None
+
+
+def expected_discount(session, deals, pies, share):
+    """Dollars the day's deals should take off menu prices. `pies` maps menu item to pies expected."""
+    left, total = {item.id: count for item, count in pies.items()}, Decimal(0)
+    for deal in deals:
+        orders = share * min(left.get(line["menu_item_id"], Decimal(0)) / line["quantity"] for line in deal.items)
+        for line in deal.items:
+            if line["menu_item_id"] in left:
+                left[line["menu_item_id"]] -= orders * line["quantity"]
+        result = profit(session, deal)
+        total += orders * (result.full_price - result.price)
+    return total
 
 
 def discounts(session, first, last):

@@ -14,6 +14,7 @@ from sqlalchemy import delete, select
 
 from fme.costing import CHEESE, FLOUR, FLOUR_SHARE, YEAST
 from fme.db import admin_session, make_engine, shop_session
+from fme.events import HOLIDAYS_FOR
 from fme.forecast import retrain
 from fme.inventory import find_ingredient, packs_to_order, recipe_use
 from fme.models import (
@@ -187,6 +188,7 @@ def _fill(session, end_date, demo=False):
     save(RestaurantSettings(
         sales_tax_rate=PLACEHOLDER_TAX_RATE, time_zone="America/New_York", wage_region="upstate",
         demo_now=DEMO_NOW if demo else None,
+        closed_holidays_through=DEMO_NOW.date() + HOLIDAYS_FOR if demo else None,  # the demo closes only Christmas
     ))
     maria = User(email="maria@pizzo.example", name=MANAGER, role="manager")
     save(maria)

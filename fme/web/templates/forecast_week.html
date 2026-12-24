@@ -1,0 +1,53 @@
+{% extends "app.html" %}
+{% block title %}Forecast{% endblock %}
+{% block css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/forecast.css') }}">{% endblock %}
+{% macro against(name, found) %}
+<li><div><b>{{ name }}</b><small>{% if found %}{{ found.expected }} pies expected, {{ found.sold }} sold then{% if found.days < week.open_days | length %}. Only the {{ found.days }} day{{ "s" if found.days != 1 }} with sales entered{% endif %}{% else %}No sales entered for those days.{% endif %}</small></div>
+  {% if found %}<b>{{ "%+d" | format(found.percent) }}%</b>{% endif %}</li>
+{% endmacro %}
+{% block content %}
+<div class="stack">
+  {% include "_forecast_tabs.html" %}
+  <section class="panel" aria-labelledby="week-h">
+    <div class="head"><h2 id="week-h">{{ week.days[0].day | day }} to {{ week.days[-1].day | day }}</h2></div>
+    {% if week.open_days %}
+    <p class="takeaway">{% if week.busiest is not sameas week.slowest %}<b>{{ week.busiest.day.strftime("%A") }} looks busiest</b> with about {{ week.busiest.expected.total }} pies, and {{ week.slowest.day.strftime("%A") }} slowest with about {{ week.slowest.expected.total }}.{% else %}Only {{ week.busiest.day.strftime("%A") }} has a forecast so far.{% endif %}</p>
+    {% endif %}
+    <ol class="week">{% for each in week.days %}{% set pies = each.expected.total %}
+      <li><a href="{{ url_for('pages.forecast', day=each.day) }}"><span class="when">{{ each.day | day }}</span>
+        {% if each.expected.pies %}<span class="track" aria-hidden="true"><i style="width:{{ (100 * pies / top) | round(1) }}%"></i></span>
+        <span class="count"><b>{{ pies }}</b> pies · {{ dollars(each.money.sales) }}</span>
+        {% elif each.expected.closed %}<span class="none">Closed: {{ each.expected.closed }}</span>
+        {% else %}<span class="none">Too few sales so far</span>{% endif %}
+        {% if each.events and not each.expected.closed %}<span class="marks">{% for event in each.events %}<span class="status warn">★ {{ event.name }}{{ " (not counted yet)" if event.name in each.expected.not_counted }}</span>{% endfor %}</span>{% endif %}</a></li>{% endfor %}</ol>
+    {% if week.open_days %}
+    <div class="figures">
+      <div><span class="figure">{{ "{:,}".format(week.pies) }}</span><small>pies</small></div>
+      <div><span class="figure">{{ dollars(week.sales) }}</span><small>sales before tax</small></div>
+      <div><span class="figure">{{ week.food_cost }}%</span><small>food cost</small></div>
+    </div>
+    {% if week.full_price %}<p class="sub">{{ week.full_price | join(", ") }}: counted at full menu prices, because there are no past deal orders to go by. Real sales will be lower.</p>{% endif %}
+    {% endif %}
+  </section>
+  {% if week.open_days %}
+  <section class="panel" aria-labelledby="compare-h">
+    <h2 id="compare-h">Compared with</h2>
+    <ul class="rows">{{ against("Last week", week.last_week) }}{{ against("Same week last year", week.last_year) }}</ul>
+  </section>
+  <section class="panel" aria-labelledby="order-h">
+    <div class="head"><div><h2 id="order-h">Ingredients for the week</h2><p class="sub">Orders leave out what you have and what's on the way. Flour is for the dough made on these 7 nights.</p></div><a class="link" href="{{ url_for('pages.orders') }}">Orders</a></div>
+    <ul class="rows">{% for each in week.needs %}{% set unit = "" if each.ingredient.unit == "each" else " " ~ each.ingredient.unit %}
+      <li><div><b>{{ each.ingredient.name }}</b><small>Need {{ "{:,}".format(each.need | round(0, "ceil") | int) }}{{ unit }}{% if each.have is not none %}, have {{ each.have | qty(0) }}{{ unit }}{% endif %}</small></div>
+        {% if each.have is none %}<a class="act" href="{{ url_for('pages.inventory') }}">Count it first</a>
+        {% elif each.packs %}{% set ingredient_id, packs = each.ingredient.id, each.packs %}{% include "_add_to_order.html" %}
+        {% else %}<span class="status hit">✓ Enough</span>{% endif %}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+  {% include "_forecast_accuracy.html" %}
+  {% if runs %}<section class="panel" aria-labelledby="runs-h">
+    <h2 id="runs-h">Which model is used</h2><p class="sub">Pies a day each was off by over the last 4 weeks, checked {{ runs[0][1].trained_on | day }}. The better one is used.</p>
+    <div class="scroll"><table class="data"><tr><th scope="col">Pie</th><th scope="col">Linear</th><th scope="col">Boosting</th><th scope="col">Used</th></tr>
+      {% for item, run in runs %}<tr><th scope="row">{{ item.name }}</th><td>{{ run.linear_mae if run.linear_mae is not none else "–" }}</td><td>{{ run.boosting_mae if run.boosting_mae is not none else "–" }}</td><td>{{ methods[run.method] }}</td></tr>{% endfor %}</table></div>
+  </section>{% endif %}
+</div>
+{% endblock %}

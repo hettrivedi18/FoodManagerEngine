@@ -94,11 +94,11 @@ def on_hand(session, ingredient, today):
 
 
 @dataclass
-class Shortage:
+class Need:
     ingredient: Ingredient
-    have: Decimal
+    have: Decimal | None  # None: never counted
     need: Decimal
-    packs: int  # to order
+    packs: int  # to order, after what's on the way
 
 
 def packs_to_order(need, have, pack_size):
@@ -106,27 +106,38 @@ def packs_to_order(need, have, pack_size):
     return round_up(max(need - have, Decimal(0)) / pack_size)
 
 
-def shortages(session, today, through):
-    """Ingredients, other than those for dough, that run out before the end of `through`."""
+def pie_needs(session, results):
+    """{ingredient: amount} for forecasts' pies, by recipe card. Flour and yeast follow the dough made instead."""
+    found = {}
+    for ingredient in session.scalars(select(Ingredient).order_by(Ingredient.id)):
+        if ingredient.name not in (FLOUR, YEAST):
+            found[ingredient] = sum((pies * per_pie(item, ingredient)
+                                     for result in results for item, pies in result.pies.items()), Decimal(0))
+    return found
+
+
+def compare_stock(session, ingredient, need, today):
+    have = on_hand(session, ingredient, today).quantity
+    packs = 0 if have is None else packs_to_order(
+        need, have + on_the_way(session, ingredient), ingredient.pack_size)
+    return Need(ingredient, have, need, packs)
+
+
+def needs_through(session, today, through):
+    """Stock against the pies expected by the end of `through`, leaving out today once its sales are entered."""
     sold_today = session.scalar(select(func.count()).select_from(DailySale).where(DailySale.sold_on == today))
     day, days = today + timedelta(days=1 if sold_today else 0), []
     while day <= through:
         days.append(day)
         day += timedelta(days=1)
     expected = forecast(session, days, today)
-    found = []
-    for ingredient in session.scalars(select(Ingredient).order_by(Ingredient.id)):
-        if ingredient.name in (FLOUR, YEAST):
-            continue
-        stock = on_hand(session, ingredient, today)
-        if stock.quantity is None:
-            continue
-        need = sum((pies * per_pie(item, ingredient)
-                    for result in expected.values() for item, pies in result.pies.items()), Decimal(0))
-        packs = packs_to_order(need, stock.quantity + on_the_way(session, ingredient), ingredient.pack_size)
-        if packs:
-            found.append(Shortage(ingredient, stock.quantity, need, packs))
-    return found
+    return [compare_stock(session, ingredient, need, today)
+            for ingredient, need in pie_needs(session, expected.values()).items()]
+
+
+def shortages(session, today, through):
+    """Ingredients, other than those for dough, that run out before the end of `through`."""
+    return [need for need in needs_through(session, today, through) if need.packs]
 
 
 @dataclass

@@ -49,6 +49,8 @@ MAE in pies per day on the demo shop (`python -m fme.seed --demo`, tested on Oct
 
 The demo's sales are generated from weekday, event and deal effects plus noise, which are the inputs boosting gets. Real shops will see larger errors. With under 6 weeks of sales, the forecast is the average for that weekday.
 
+The **Forecast** tab (managers only) shows any day up to 14 days ahead, and the next 7 days: pies, sales, a likely range, the reasons, and what to make, order and staff. It also shows how accurate the last 7 days were. Past sales can be uploaded there as a CSV with the columns `date,item,size,quantity`; uploading the same days again updates them.
+
 ## Why MCP instead of a traditional REST API?
 
 A standard REST API requires the client to have **hardcoded knowledge** of every endpoint — a developer has to read documentation, know exactly which URL does what, and write specific code to call it. The client and server are tightly coupled to a fixed, pre-agreed contract.

@@ -69,7 +69,7 @@ def _table(method, rows):
     return [[row[0] == day for day in range(7)] + list(row[1:]) for row in rows]
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=1024)  # checking a shop's last 7 days alone takes about 100
 def fit(method, rows, quantities):
     model = LinearRegression() if method == "linear" else \
         GradientBoostingRegressor(n_estimators=150, max_depth=2, learning_rate=0.1, random_state=0)
@@ -183,6 +183,16 @@ class ItemHistory:
             return None
         return compare(*self._training(), first_test)
 
+    def tested(self):
+        """{day: pies expected} for the last 4 weeks, from a model that learned only from the sales before them."""
+        first_test = sum(day < self.history.today - timedelta(days=TEST_DAYS) for day in self.days)
+        if self.method == "weekday" or not first_test:
+            return {}
+        rows, pies = self._training()
+        fitted = fit(self.method, rows[:first_test], pies[:first_test])
+        return {day: predict(fitted, self.method, row)
+                for day, row in zip(self.days[first_test:], rows[first_test:])}
+
     def usual(self, weekday):
         """Average pies on that weekday without an event or deal, or None."""
         sold = self.ordinary.get(weekday)
@@ -216,7 +226,10 @@ def forecast(session, days, today):
     """{day: Forecast}, from sales before `today`."""
     if not days:
         return {}
-    history = History(session, today, max(days))
+    return forecast_days(History(session, today, max(days)), days)
+
+
+def forecast_days(history, days):
     return {day: _forecast_day(history, day) for day in days}
 
 

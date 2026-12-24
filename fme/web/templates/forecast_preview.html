@@ -1,0 +1,42 @@
+{% extends "app.html" %}
+{% block title %}Check your sales file{% endblock %}
+{% block css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/forecast.css') }}">{% endblock %}
+{% block content %}
+{% set ready = not preview.errors and not preview.unmatched %}
+<div class="stack">
+  {% if preview.errors %}
+  <section class="panel" aria-labelledby="errors-h">
+    <h2 id="errors-h">{{ preview.errors | length }} problem{{ "s" if preview.errors | length != 1 }} to fix</h2>
+    <p class="sub">Nothing is saved until these are fixed. Fix the file and upload it again.</p>
+    <ul class="rows">{% for line, message in preview.errors[:20] %}<li><div>{% if line %}<b>Line {{ line }}</b><small>{{ message }}</small>{% else %}{{ message }}{% endif %}</div></li>{% endfor %}</ul>
+    {% if preview.errors | length > 20 %}<p class="sub">And {{ preview.errors | length - 20 }} more.</p>{% endif %}
+  </section>
+  {% endif %}
+  <form class="stack" method="post" action="{{ url_for('pages.save_sales_upload', upload_id=upload.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if preview.names %}<section class="panel" aria-labelledby="match-h">
+      <h2 id="match-h">Match items to your menu</h2><p class="sub">Skip anything that isn't a pie on your menu.</p>
+      <ul class="rows">{% for name in preview.names %}{% set chosen = preview.matching.get(name, "") %}
+        <li><label for="match_{{ loop.index0 }}">{{ name[0] }}{% if name[1] %} <small>{{ name[1] }}</small>{% endif %}</label>
+          <span class="inline"><select id="match_{{ loop.index0 }}" name="match_{{ loop.index0 }}"><option value="">Choose…</option>
+            {% for item in menu %}<option value="{{ item.id }}"{{ " selected" if chosen == item.id }}>{{ item.name }}</option>{% endfor %}
+            <option value="skip"{{ " selected" if chosen is none }}>Skip it</option></select></span></li>{% endfor %}</ul>
+    </section>{% endif %}
+    {% if preview.sold %}<section class="panel" aria-labelledby="save-h">
+      <h2 id="save-h">What will be saved</h2>
+      <p class="sub">{{ preview.days[0] | day }}, {{ preview.days[0].year }} to {{ preview.days[-1] | day }}, {{ preview.days[-1].year }}: {{ preview.days | length }} day{{ "s" if preview.days | length != 1 }}.</p>
+      <div class="figures"><div><span class="figure">{{ preview.new }}</span><small>new numbers</small></div>
+        <div><span class="figure">{{ preview.changed }}</span><small>changed</small></div><div><span class="figure">{{ preview.same }}</span><small>already the same</small></div></div>
+      <p class="sub">A pie missing from a day with other sales counts as 0.</p>
+    </section>{% endif %}
+    {% if preview.missing and ready %}<section class="panel" aria-labelledby="missing-h">
+      <h2 id="missing-h">{{ preview.missing | length }} day{{ "s" if preview.missing | length != 1 }} without sales</h2>
+      <p class="sub">Tick the days you were closed. The rest stay "not entered" and never count as zero.</p>
+      {% for weekday, label, count in preview.weekdays_off %}<label class="check"><input type="checkbox" name="closed_weekday" value="{{ weekday }}"><span><b>All {{ count }} {{ label }}s</b></span></label>{% endfor %}
+      <details{{ " open" if preview.missing | length <= 12 }}><summary>Day by day</summary><div class="picks">{% for day in preview.missing %}
+        <label class="check"><input type="checkbox" name="closed" value="{{ day }}"><span>{{ day | day }}, {{ day.year }}</span></label>{% endfor %}</div></details>
+    </section>{% endif %}
+    <div class="buttons">{% if not preview.errors %}<button class="act primary">{{ "Save and train" if ready else "Update the preview" }}</button>{% elif preview.names %}<button class="act">Update the preview</button>{% endif %}</div>
+  </form>
+  <form method="post" action="{{ url_for('pages.drop_sales_upload', upload_id=upload.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act danger">Cancel this upload</button></form>
+</div>
+{% endblock %}

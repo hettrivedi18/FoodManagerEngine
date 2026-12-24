@@ -16,6 +16,7 @@ from fme.notifications import unread
 from fme.ny_rules import NOTE, Rules, below_minimum
 from fme.pay import sick_balance, sick_is_paid
 from fme.security import create_token, record_audit
+from fme.sales_import import MAX_FILE_MB as MAX_SALES_MB
 from fme.shop import Problem, now_utc, shop_today, to_local
 from fme.web import forms
 from fme.web.auth import full_url, role_required
@@ -24,8 +25,9 @@ from fme.web.pages import bp
 
 def allow_uploads():
     """Every other form stays under the app's small size limit."""
-    if request.endpoint == "pages.upload_document":
-        request.max_content_length = (staff_rules.MAX_FILE_MB + 1) * 1024 * 1024
+    largest = {"pages.upload_document": staff_rules.MAX_FILE_MB, "pages.upload_sales": MAX_SALES_MB}
+    if request.endpoint in largest:
+        request.max_content_length = (largest[request.endpoint] + 1) * 1024 * 1024
 
 
 def badges():

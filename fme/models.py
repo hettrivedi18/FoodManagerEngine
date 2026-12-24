@@ -133,6 +133,7 @@ class RestaurantSettings(ShopOwned, Base):
     time_zone: Mapped[str] = mapped_column(String(60))
     wage_region: Mapped[str] = mapped_column(String(10))
     morning_check_time: Mapped[time] = mapped_column(default=time(9, 0))  # in time_zone
+    closed_holidays_through: Mapped[date | None]  # the holidays up to here are answered; empty = never asked
     demo_now: Mapped[datetime | None]  # UTC. Only the demo shop: its clock always shows this time
 
     @validates("sales_tax_rate")
@@ -304,6 +305,18 @@ class DailySale(ShopOwned, Base):
     menu_item_id: Mapped[int]
     sold_on: Mapped[date]
     quantity: Mapped[int]
+
+
+class SalesUpload(ShopOwned, Base):
+    """A sales history file. `content` is dropped once it's saved; `matching` is reused for the next file."""
+    __tablename__ = "sales_uploads"
+    links = {"user_id": "users"}
+
+    user_id: Mapped[int]
+    content: Mapped[str | None] = mapped_column(Text)
+    matching: Mapped[list] = mapped_column(JSON)  # [{"item": "cheese", "size": "l", "menu_item_id": 1}], None = skip
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    saved_at: Mapped[datetime | None]
 
 
 class InventoryCount(ShopOwned, Base):
