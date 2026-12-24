@@ -2,5 +2,5 @@
 {% if tests %}<section class="panel" aria-labelledby="tests-h">
   <div class="head"><div><h2 id="tests-h">How good is the forecast?</h2><p class="sub">Pies a day each method was off by, over {% if tests[0].periods == 1 %}the last 28 days{% else %}{{ tests[0].periods }} periods of 28 days{% endif %}, forecast only from the sales before. Checked {{ tests[0].trained_on | day }}. The lowest per size is used, because dough is made by size.</p></div></div>
   <div class="scroll"><table class="data"><tr><th scope="col">Method</th><th scope="col">Per pie</th><th scope="col">Per size</th><th scope="col">Whole shop</th></tr>
-    {% for test in tests %}<tr{% if test.used %} class="sum"{% endif %}><th scope="row">{{ label(test) }}{% if test.used %} <span class="status hit">✓ Used</span>{% endif %}</th><td>{{ test.item_mae | dollars2 }}</td><td>{{ test.size_mae | dollars2 }}</td><td>{{ test.shop_mae | dollars2 }}</td></tr>{% endfor %}</table></div>
+    {% for test in tests %}<tr{% if test.used %} class="sum"{% endif %}><th scope="row">{{ label(test) }}{% if test.used %} <span class="status hit">✓ Used</span>{% endif %}</th><td>{{ test.item_mae | number2 }}</td><td>{{ test.size_mae | number2 }}</td><td>{{ test.shop_mae | number2 }}</td></tr>{% endfor %}</table></div>
 </section>{% endif %}

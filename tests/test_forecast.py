@@ -8,6 +8,7 @@ from conftest import MANAGER, TODAY, add_sales, named, two_sizes
 from fme.events import add_event, close_day
 from fme.forecast import Choice, History, backtest, best, fit, forecast, latest_tests, learning, retrain, periods_to_test
 from fme.models import Deal, MenuItem
+from fme.web.forms import FILTERS
 
 FRIDAY = TODAY + timedelta(days=2)
 SUNDAY = TODAY + timedelta(days=4)
@@ -238,6 +239,10 @@ def test_another_shops_sales_never_count(engine, quiet, other_shop):
         assert latest_tests(session) == [] and not History(session, TODAY, TODAY).total.days
         retrain(session, TODAY)
         assert latest_tests(session) == []
+
+
+def test_number2_rounds_half_up_without_a_dollar_sign():
+    assert [FILTERS["number2"](Decimal(value)) for value in ("5.045", "0", "1234.5")] == ["5.05", "0.00", "1,234.50"]
 
 
 def test_the_pages_show_what_is_used(quiet, log_in, nine_am):

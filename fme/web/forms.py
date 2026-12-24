@@ -116,11 +116,11 @@ def show_time(value):
     return f"{show_day(value)}, {value.hour % 12 or 12}:{value:%M} {'AM' if value.hour < 12 else 'PM'}"
 
 
-def show_dollars(value):
-    """Decimal dollars, half-up to the cent: 8.1157 -> 8.12"""
+def show_number2(value):
+    """A Decimal with 2 decimals, half-up: 8.1157 -> 8.12"""
     return f"{round_half_up(value, 2):,.2f}"
 
 
-FILTERS = {"dollars2": show_dollars, "money": show_money, "qty": show_quantity, "day": show_day, "moment": show_time,
+FILTERS = {"dollars2": show_number2, "number2": show_number2, "money": show_money, "qty": show_quantity, "day": show_day, "moment": show_time,
            "clock": show_clock, "hours": show_hours,
            "size": show_size}

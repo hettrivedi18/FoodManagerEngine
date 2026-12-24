@@ -7,7 +7,7 @@
 - `demo/script.md`: the 12 narration lines. Line 7 says "123 large dough balls, and forty medium", to match the app.
 - `demo/record.py`: records the video with synced AI narration, captions and optional music. A first 84-second video is built at `demo/pizzo-demo.mp4`. It isn't in git, and it still shows the old demo banner.
 - Test shop with outside data, five pie sizes, and clearer forecast dates.
-- Forecast model selection: one method per shop, picked by rolling 28-day backtests from the weekday average, linear and boosting, each per pie or top-down. All 453 tests pass.
+- Forecast model selection: one method per shop, picked by rolling 28-day backtests from the weekday average, linear and boosting, each per pie or top-down. All 454 tests pass.
 
 **Left to do**
 - **Video:** watch it and listen to the voice, then approve it or change `demo/script.md` and re-record. Decide whether to commit the file (9.6 MB) or host it elsewhere.
