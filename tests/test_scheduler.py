@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import select
 
 from fme.db import admin_session
-from fme.models import ForecastRun, MorningBrief, RestaurantSettings
+from fme.models import ForecastBacktest, MorningBrief, RestaurantSettings
 from fme.scheduler import tick
 
 
@@ -68,12 +68,12 @@ def test_the_managers_own_check_time(engine, pizzo, at):
 
 def test_retrains_once_a_night_at_3_am(engine, pizzo, at):
     at(12, 23, 7, 59, year=2026)
-    assert saved(engine, ForecastRun, ForecastRun.trained_on) == []
+    assert saved(engine, ForecastBacktest, ForecastBacktest.trained_on) == []
     at(12, 23, 8, 0, year=2026)
     at(12, 23, 8, 1, year=2026)
-    assert len(saved(engine, ForecastRun, ForecastRun.trained_on)) == 4  # one per pie
+    assert len(saved(engine, ForecastBacktest, ForecastBacktest.trained_on)) == 3  # one per method; Pizzo has no small sellers
     at(12, 24, 8, 0, year=2026)
-    assert len(saved(engine, ForecastRun, ForecastRun.trained_on)) == 8
+    assert len(saved(engine, ForecastBacktest, ForecastBacktest.trained_on)) == 6
 
 
 def test_one_shops_problem_does_not_stop_the_others(engine, pizzo, other_shop, at, monkeypatch):

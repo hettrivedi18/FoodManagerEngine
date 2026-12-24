@@ -44,10 +44,6 @@
   </section>
   {% endif %}
   {% include "_forecast_accuracy.html" %}
-  {% if runs %}<section class="panel" aria-labelledby="runs-h">
-    <h2 id="runs-h">Which model is used</h2><p class="sub">Pies a day each was off by over the last 4 weeks, checked {{ runs[0][1].trained_on | day }}. The better one is used.</p>
-    <div class="scroll"><table class="data"><tr><th scope="col">Pie</th><th scope="col">Linear</th><th scope="col">Boosting</th><th scope="col">Used</th></tr>
-      {% for item, run in runs %}<tr><th scope="row">{{ item.name }}</th><td>{{ run.linear_mae if run.linear_mae is not none else "–" }}</td><td>{{ run.boosting_mae if run.boosting_mae is not none else "–" }}</td><td>{{ methods[run.method] }}</td></tr>{% endfor %}</table></div>
-  </section>{% endif %}
+  {% include "_forecast_tests.html" %}
 </div>
 {% endblock %}

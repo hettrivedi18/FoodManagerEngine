@@ -44,13 +44,7 @@ def trained_on(session, today):
 
 def usual_miss(history):
     """The share of the forecast that 80% of the last 4 weeks' days stayed within, or None."""
-    expected, sold = {}, {}
-    for item in history.menu:
-        each = history.item(item)
-        for day, pies in each.tested().items():
-            expected[day] = expected.get(day, 0) + pies
-            sold[day] = sold.get(day, 0) + each.sold[day]
-    misses = sorted(abs(sold[day] - pies) / pies for day, pies in expected.items() if pies)
+    misses = sorted(abs(sold - pies) / pies for pies, sold in history.tested().values() if pies)
     if len(misses) < MIN_TESTED:
         return None
     return misses[int((len(misses) * RANGE_COVERS).to_integral_value(ROUND_CEILING)) - 1]
@@ -231,11 +225,12 @@ class Accuracy:
 def accuracy(session, today):
     """The last 7 days, each forecast again from only the sales before it. None if there's nothing to compare."""
     actual, found = History(session, today, today), []
+    choice = actual.before(today - timedelta(days=WEEK)).choice  # so it didn't see the days it's scored on
     for n in range(WEEK, 0, -1):
         day = today - timedelta(days=n)
         if day in actual.closed or _sold_on(actual, day) is None:
             continue
-        expected = forecast_days(History(session, day, day), [day])[day]
+        expected = forecast_days(actual.before(day, choice), [day])[day]
         sold = [actual.sales[item.id].get(day) for item in expected.pies]
         if expected.pies and None not in sold:
             found.append((day, expected.total, sum(sold)))

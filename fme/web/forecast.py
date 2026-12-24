@@ -6,7 +6,7 @@ from flask_login import current_user
 
 from fme import outlook, sales_import
 from fme.events import ask_about_holidays, close_holidays, closed_between, holiday_choices
-from fme.forecast import LEARNING_WEEKS, METHOD_LABELS, latest_runs, learning
+from fme.forecast import LEARNING_WEEKS, Choice, latest_tests, learning
 from fme.models import SalesUpload
 from fme.shop import Problem, shop_today
 from fme.staffing import rules
@@ -59,7 +59,7 @@ def forecast_week():
     today = shop_today(g.db)
     week = outlook.week_outlook(g.db, today)
     return show("forecast_week.html", today, week=week, accuracy=outlook.accuracy(g.db, today),
-                runs=latest_runs(g.db), methods=METHOD_LABELS,
+                tests=latest_tests(g.db), label=lambda test: Choice(test.method, test.top_down).label,
                 top=max((day.expected.total for day in week.days), default=0))
 
 

@@ -9,7 +9,7 @@ from sqlalchemy import delete, select
 from fme.db import admin_session, make_engine, shop_session
 from fme.models import (
     Availability, Base, Bill, BillLine, ClosedDay, Complaint, DailySale, Deal, DealSale, DoughBatch, Event,
-    ForecastRun, Goal, Ingredient, InventoryCount, MenuItem, MorningBrief, Notification, Order, OrderLine,
+    ForecastBacktest, Goal, Ingredient, InventoryCount, MenuItem, MorningBrief, Notification, Order, OrderLine,
     Request, Restaurant, Schedule, Shift, StaffingRule, StaffProfile, User, utcnow,
 )
 from fme.schedule import ensure_week, monday_of, save_shift
@@ -140,7 +140,7 @@ def quiet(engine, pizzo):
     """A session on Pizzo with its recipes and prices, but no sales, stock, orders, events or shifts yet."""
     with shop_session(engine, pizzo) as session:
         for model in (Request, Shift, Schedule, Availability, Notification, BillLine, Bill, OrderLine, Order, DailySale, InventoryCount, DoughBatch, Complaint, Goal,
-                      Event, DealSale, Deal, ClosedDay, ForecastRun, MorningBrief, StaffingRule):
+                      Event, DealSale, Deal, ClosedDay, ForecastBacktest, MorningBrief, StaffingRule):
             session.execute(delete(model))
         session.commit()
         yield session

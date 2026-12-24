@@ -9,6 +9,7 @@ from fme.deals import delete_draft, discounts, end_deal, go_live, profit, save_d
 from fme.forecast import forecast
 from fme.goals import food_cost_percent, sales_dollars, sold
 from fme.inventory import save_sales
+from fme.forecast import Choice
 from fme.models import AuditLog, Deal, DealSale, Ingredient, MenuItem
 from fme.shop import Problem
 
@@ -124,7 +125,8 @@ def test_a_first_deal_uses_the_lift_of_past_deals(quiet):
     assert result.why[0] == "+33% large pies: 2 large pepperoni for $30 (an estimate from your past deals)"  # 60 -> 80
 
 
-def test_a_pies_own_past_deals_are_learned(quiet):
+def test_a_pies_own_past_deals_are_learned(quiet, monkeypatch):
+    monkeypatch.setattr("fme.forecast.best", lambda _: Choice("boosting"))  # the only method that learns them
     usual_weeks(quiet)
     past_tuesday_deal(quiet, "Large pepperoni", 80)
     live(quiet, starts=TODAY, ends=TODAY + timedelta(days=7))

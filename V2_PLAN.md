@@ -6,33 +6,35 @@
 - Open-shift pick-up with "Also works" jobs, and its tests.
 - `demo/script.md`: the 12 narration lines. Line 7 says "123 large dough balls, and forty medium", to match the app.
 - `demo/record.py`: records the video with synced AI narration, captions and optional music. A first 84-second video is built at `demo/pizzo-demo.mp4`. It isn't in git, and it still shows the old demo banner.
-- Test shop with outside data, five pie sizes, and clearer forecast dates. All 436 tests pass.
+- Test shop with outside data, five pie sizes, and clearer forecast dates.
+- Forecast model selection: one method per shop, picked by rolling 28-day backtests from the weekday average, linear and boosting, each per pie or top-down. All 453 tests pass.
 
 **Left to do**
 - **Video:** watch it and listen to the voice, then approve it or change `demo/script.md` and re-record. Decide whether to commit the file (9.6 MB) or host it elsewhere.
 - **Narration to check:** line 3 ("built for chains"), since 7shifts and Toast also sell to small shops; line 5 ("AI kitchen manager"), since Sous is fixed rules and the page says "Ask Sous: coming soon".
-- **README:** see Phase H, part 3. Show the outside-data accuracy table below honestly, with both shops, and say both datasets are synthetic. Pizzo still needs the same backtest.
+- **README:** see Phase H, part 3. Replace its per-pie MAE table with the one below, for both shops, and say both datasets are synthetic.
 - **`DECISIONS.md`:** see part 4. Line 12 of the narration ("Every decision written down") depends on it.
 - **GitHub Actions:** see part 5.
 
 **Forecast work to do (planned, not built)**
-- **Model selection:** add the weekday average as a third candidate. Pick the lowest MAE on rolling 28-day backtests, per shop.
-- **Top-down option:** forecast total daily pies, then split them by each item's recent share, for low-volume items. Compare with per-item forecasts by MAE and keep the better one.
-- **Precompute:** make the forecasts in the nightly refresh and cache them, so the Forecast page loads instantly. Today the first page after a start takes about 20 seconds with 91 pies.
+- **Precompute:** make the forecasts in the nightly refresh and cache them, so the Forecast page loads instantly. Today the first page after a start takes about 10 seconds with 91 pies.
 
-**Outside-data accuracy so far** (Pizzo Test Kitchen, synthetic `pizzaplace` data): MAE averaged over four 28-day periods, Sep 2 to Dec 22, 2026, each forecast only from the sales before it.
+**Accuracy, ready for the README** (`python -m scripts.accuracy_table pizzo pizzo-test-kitchen`). MAE in pies a day. Both datasets are synthetic: Pizzo's sales are made by our own seed from weekday, event and deal effects, and the test shop's are great_tables' `pizzaplace`. Each period is forecast only from the sales before it, and "the app's pick" is what it would have chosen on that period's first morning.
 
-| | Per pie, per day | Whole shop, per day (about 141 pies) |
-|---|---|---|
-| App's model | 0.972 | 15.8 |
-| Linear baseline | 0.974 | 18.7 |
-| Weekday average | 0.973 | 15.1 |
+| | Pizzo: per pie | per size | whole shop | Test shop: per pie | per size | whole shop |
+|---|---|---|---|---|---|---|
+| **The app's pick** | 2.17 | 3.55 | 5.76 | 0.97 | 4.52 | 15.09 |
+| Weekday average | 2.35 | 4.00 | 6.59 | 0.97 | 4.48 | 15.08 |
+| Linear (v1's model) | 6.34 | 12.39 | 24.41 | 0.97 | 4.92 | 18.75 |
+| Gradient boosting | 2.06 | 3.21 | 5.05 | 0.97 | 4.48 | 15.11 |
+
+Pizzo: 3 periods, Aug 28 to Nov 19, about 118 pies a day. Test shop: 4 periods, Sep 2 to Dec 22, about 141 pies a day. On the test shop nothing beats the weekday average, and top-down (4.52 per size) doesn't help.
 
 **To install**
 - Nothing on the current Mac: ffmpeg, Playwright with its browser, Piper and the voice are installed.
 - On another computer: `brew install ffmpeg`, `pip install -r requirements.txt -r demo/requirements.txt`, then `playwright install chromium`. The voice downloads on the first recording.
 - Optional: a music file you have the rights to use, saved as `demo/music.mp3`.
-- `pizzo.db` is up to date (migration 0009) and also holds Pizzo Test Kitchen. Set its password with `python -m fme.set_password manager@test-kitchen.example`.
+- `pizzo.db` is up to date (migration 0010) and also holds Pizzo Test Kitchen. Set its password with `python -m fme.set_password manager@test-kitchen.example`.
 
 ---
 
@@ -270,7 +272,7 @@ New sidebar section "Forecast" (manager only), with three views:
 **Always show**
 - Accuracy: last 7 days forecast vs actual, as % accuracy.
 - Cold start: under 6 weeks of data, use day-of-week averages and show *"Learning: X of 6 weeks of data"*.
-- Model: baseline vs gradient boosting, best by MAE on the most recent 4 weeks, retrained nightly after sales are entered.
+- Model: weekday average, linear or gradient boosting, best by MAE on rolling 28-day backtests, chosen again nightly after sales are entered.
 
 **Tests:** known history gives a known day and week forecast, ingredient math from forecast matches recipe cards, cold start path, accuracy calculation, CSV validation, holidays picked in setup become closed days, staff get 403 on Forecast.
 

@@ -139,7 +139,7 @@ def test_the_range_while_learning_is_the_lowest_and_highest(quiet):
 
 
 def test_the_range_covers_80_percent_of_the_last_4_weeks(quiet, monkeypatch):
-    monkeypatch.setattr(model, "compare", lambda *_: {"linear": Decimal(1), "boosting": Decimal(2)})
+    monkeypatch.setattr(model, "best", lambda _: model.Choice("linear"))
     # 20 a day before. In the 4 test weeks: 3 days off by 50%, 5 by 10%, 20 exactly right. The 23rd of 28 is 10%.
     every_day(quiet, 84, lambda day: 30 if day >= ago(3) else 22 if day >= ago(8) else 20)
     history = History(quiet, TODAY, SATURDAY)

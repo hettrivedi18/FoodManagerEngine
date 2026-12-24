@@ -27,10 +27,11 @@ python -m fme.set_password maria@pizzo.example       # set a manager's password;
 flask --app fme.web run -p 5001                      # v2 web app at http://127.0.0.1:5001
 python -m fme.scheduler                              # nightly retrain and 9 AM Morning Check; run one copy
 MCP_SHOP_SLUG=pizzo python server.py                 # lets get_morning_brief read that shop from pizzo.db
-alembic revision --autogenerate --rev-id 0010 -m "what changed"   # after editing fme/models.py; review the result
+alembic revision --autogenerate --rev-id 0011 -m "what changed"   # after editing fme/models.py; review the result
 
 python scripts/make_pizzaplace_csv.py                # outside sales for the test shop; needs demo/requirements.txt
 python -m scripts.make_test_kitchen                  # create Pizzo Test Kitchen; --reset replaces only its data
+python -m scripts.accuracy_table pizzo pizzo-test-kitchen   # forecast accuracy by method, for the README
 
 python demo/record.py                                # rebuild the demo video; setup is at the top of the file
 
@@ -97,7 +98,10 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 
 ### Forecast, deals and Morning Check (Phase F)
 
-- **Forecast (`forecast.py`):** per menu item. Under 6 weeks it averages ordinary same weekdays. After that it uses `linear` (v1's weekend model) or `boosting`, whichever had the lower MAE on the last 28 days. `retrain()` saves that choice nightly in `forecast_runs`; the chosen model is refitted when needed and cached, so new sales, events and deals count at once.
+- **Forecast (`forecast.py`):** per menu item. Under 6 weeks it averages ordinary same weekdays. After that the shop uses one `Choice` for all its pies: `weekday`, `linear` (v1's weekend model) or `boosting`, each per pie or top-down. The chosen model is refitted when needed and cached, so new sales, events and deals count at once.
+- **Choosing:** `backtest()` tests every choice on up to four 28-day periods, each forecast only from the 6+ weeks before it. The lowest miss per *size* wins, because dough is made by size; a tie goes to the simpler one. `retrain()` saves all of them nightly in `forecast_backtests`. `forecast_runs` is the old per-pie record and isn't used.
+- **Top-down** gives pies selling under 5 a day (`LOW_VOLUME`) their share of the shop's total. The total leaves deals out, and pies in a deal keep their own forecast.
+- **Use `history.expect()`**, not `ItemHistory.expect()`, which skips top-down. `history.before(day)` is the same history as it stood that morning.
 - **Events (`events.py`):** NY holidays come from the `holidays` library and aren't stored. An event changes the forecast only if the pie's history has one of the same `group`; otherwise it's listed in `not_counted`. All home games are one group.
 - **Closed days** give no forecast, no dough and no zero-sales day. `days_covered()` in `dough.py` moves dough-making to another night around them, so one night can cover two days.
 - **Deals (`deals.py`):** `go_live()` needs the `stamp` of the profit check the manager saw, so it fails if a price changed. Use `state()`, not `status`: a live deal ends by itself after its last day. A pie's first deal uses the average lift of past deals.
@@ -113,8 +117,8 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 - **`outlook.py`** builds the Day and Week views on top of `forecast_days()`. It adds dollars, a range, ingredients, staff and accuracy, and never predicts pies itself.
 - **The week starts today**, so last week's same 7 days are complete. Last year is 364 days back, to keep weekdays aligned. Only days with sales on both sides are compared.
 - **Week flour** is for dough made on those 7 nights (days up to 9 ahead), not for the 7 days shown.
-- **Range:** 80% of the last 28 days, from `ItemHistory.tested()`, which learned only from earlier sales. While learning, it's the weekday's lowest and highest.
-- **Accuracy** forecasts each of the last 7 days again from only the sales before it. Forecasts aren't stored.
+- **Range:** 80% of the last 28 days, from `History.tested()`, which learned only from earlier sales. While learning, it's the weekday's lowest and highest.
+- **Accuracy** forecasts each of the last 7 days again from only the sales before it, with the choice as it stood 7 days ago. Forecasts aren't stored.
 - **Expected deal dollars** use `deal_share()`, the share of possible deal orders taken in the past. With none, they use menu prices and `full_price` names the deals.
 - **CSV upload (`sales_import.py`):** all or nothing. `preview()` holds every rule and `save()` runs it again. A changed item match shows a new preview before saving. The file's text is deleted from `sales_uploads` on save; the matching is kept for the next file.
 - **A pie missing from a day with other sales** is saved as 0, but never over a saved number. A day with no sales is left out, not saved as 0.
@@ -124,7 +128,7 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 
 - **Pizzo Test Kitchen** is a second shop in the same database, on the real date, for trying uploads with data we didn't make. Its recipes and costs are placeholders.
 - **The CSV** is great_tables' `pizzaplace` moved forward 11 years. Its makers call it synthetic, so never present it as a real shop's sales.
-- **Its 91 pies are the speed test.** The first forecast page after a start takes about 20 seconds and later ones 2 to 3; the caches in `forecast.py` are sized for it.
+- **Its 91 pies are the speed test.** The first forecast page after a start takes about 10 seconds and later ones about 1; the caches in `forecast.py` are sized for it.
 
 ### Demo video (`demo/`)
 

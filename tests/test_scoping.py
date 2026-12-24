@@ -143,4 +143,4 @@ def test_a_session_needs_a_restaurant(engine):
 def test_every_table_except_settings_is_scoped():
     unscoped = {m.local_table.name for m in Base.registry.mappers if not issubclass(m.class_, ShopOwned)}
     assert unscoped == {"settings", "restaurants"}
-    assert len(Base.metadata.tables) == 37
+    assert len(Base.metadata.tables) == 38

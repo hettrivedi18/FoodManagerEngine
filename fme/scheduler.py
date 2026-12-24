@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from fme.db import admin_session, make_engine, shop_session
 from fme.forecast import retrain
-from fme.models import ForecastRun, Restaurant, RestaurantSettings
+from fme.models import ForecastBacktest, Restaurant, RestaurantSettings
 from fme.morning import find_brief, run_morning_check
 from fme.shop import shop_now
 
@@ -45,7 +45,7 @@ def tick(engine):
 def nightly(session):
     now = shop_now(session)
     if now.time() < RETRAIN_AT or session.scalar(
-            select(ForecastRun.id).where(ForecastRun.trained_on == now.date()).limit(1)):
+            select(ForecastBacktest.id).where(ForecastBacktest.trained_on == now.date()).limit(1)):
         return False
     retrain(session, now.date())
     return True

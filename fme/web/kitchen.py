@@ -10,7 +10,7 @@ from fme import dough as dough_rules
 from fme import inventory as stock_rules
 from fme.costing import FLOUR, FLOUR_SHARE, YEAST, food_cost_pct, recipe_cost
 from fme.events import closed_between
-from fme.forecast import LEARNING_WEEKS, METHOD_LABELS, latest_runs, learning
+from fme.forecast import LEARNING_WEEKS, Choice, latest_tests, learning
 from fme.models import SIZES, DailySale, DoughBatch, Ingredient, MenuItem, Recipe
 from fme.security import record_audit
 from fme.shop import Problem, shop_today
@@ -28,8 +28,8 @@ def dough_page(**_):
     plan = dough_rules.dough_plan(g.db, today)
     return render_template("dough.html", plan=plan, batches=batches,
                            sizes=[size for size in SIZES if size in plan.weights],
-                           learning=learning(g.db, today), needed_weeks=LEARNING_WEEKS, runs=latest_runs(g.db),
-                           methods=METHOD_LABELS)
+                           learning=learning(g.db, today), needed_weeks=LEARNING_WEEKS, tests=latest_tests(g.db),
+                           label=lambda test: Choice(test.method, test.top_down).label)
 
 
 @bp.get("/dough")

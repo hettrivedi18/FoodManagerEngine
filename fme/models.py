@@ -387,8 +387,23 @@ class DealSale(ShopOwned, Base):
     quantity: Mapped[int]
 
 
+class ForecastBacktest(ShopOwned, Base):
+    """One way to forecast, tested by the nightly retrain: how far off it was, in pies a day."""
+    __tablename__ = "forecast_backtests"
+    rules = (one_of("method", *FORECAST_METHODS), UniqueConstraint("restaurant_id", "trained_on", "method", "top_down"))
+
+    trained_on: Mapped[date]
+    method: Mapped[str] = mapped_column(String(10))
+    top_down: Mapped[bool]  # pies that sell few get a share of the shop's total
+    used: Mapped[bool]      # the shop's choice that night
+    periods: Mapped[int]    # 28-day tests; 0 = still learning
+    item_mae: Mapped[Decimal | None] = mapped_column(ExactDecimal)
+    size_mae: Mapped[Decimal | None] = mapped_column(ExactDecimal)  # decides which one is used
+    shop_mae: Mapped[Decimal | None] = mapped_column(ExactDecimal)
+
+
 class ForecastRun(ShopOwned, Base):
-    """One pie's nightly retrain: how far off each model was, in pies a day, and which one is used."""
+    """Before migration 0010, each pie chose its own model. Kept as a record; nothing writes or reads it now."""
     __tablename__ = "forecast_runs"
     links = {"menu_item_id": "menu_items"}
     rules = (one_of("method", *FORECAST_METHODS), UniqueConstraint("menu_item_id", "trained_on"))

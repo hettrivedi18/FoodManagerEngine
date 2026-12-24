@@ -6,7 +6,7 @@ from sqlalchemy import select
 from conftest import TODAY, add_sales, named
 from fme import sales_import
 from fme.events import close_day, closed_between
-from fme.models import AuditLog, DailySale, Deal, DealSale, ForecastRun, MenuItem, SalesUpload, User
+from fme.models import AuditLog, DailySale, Deal, DealSale, ForecastBacktest, MenuItem, SalesUpload, User
 from fme.shop import Problem
 
 MONDAY = date(2026, 12, 7)
@@ -160,7 +160,7 @@ def test_saving_retrains_is_logged_and_unfinished_files_are_dropped(quiet):
     save(quiet, "2026-12-07,Cheese,Large,5\n")
     [upload] = quiet.scalars(select(SalesUpload)).all()
     assert upload.saved_at and upload.content is None
-    [run] = quiet.scalars(select(ForecastRun)).all()
-    assert (run.trained_on, run.days, run.method) == (TODAY, 1, "weekday")
+    [run] = quiet.scalars(select(ForecastBacktest)).all()
+    assert (run.trained_on, run.method, run.used, run.periods, run.size_mae) == (TODAY, "weekday", True, 0, None)
     [entry] = quiet.scalars(select(AuditLog).where(AuditLog.action == "sales_imported")).all()
     assert entry.details == {"new": 1, "changed": 0}

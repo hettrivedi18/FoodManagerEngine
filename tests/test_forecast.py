@@ -6,7 +6,7 @@ import pytest
 import fme.forecast as model
 from conftest import MANAGER, TODAY, add_sales, named, two_sizes
 from fme.events import add_event, close_day
-from fme.forecast import compare, fit, forecast, latest_runs, learning, retrain
+from fme.forecast import Choice, History, backtest, best, fit, forecast, latest_tests, learning, retrain, periods_to_test
 from fme.models import Deal, MenuItem
 
 FRIDAY = TODAY + timedelta(days=2)
@@ -74,49 +74,179 @@ def test_pages_say_learning(quiet, log_in, nine_am):
     assert "Learning: 3 of 6 weeks" in maria.get("/today").text
 
 
-# ---------- The two models ----------
+# ---------- Choosing a method ----------
 
-def rows(days):
-    """No events: just the weekday and the deal flag, starting on a Monday."""
-    return tuple((n % 7, False) for n in range(days))
-
-
-def test_average_miss_by_hand():
-    before = tuple(20 if weekday >= 5 else 10 for weekday, _ in rows(28))
-    after = (12, 12, 12, 12, 12, 20, 20)  # off by 2 on five of seven days
-    found = compare(rows(35), before + after, 28)
-    assert found["linear"] == Decimal("1.43")
-    assert found["boosting"] == Decimal("1.43")
+def results_of(session):
+    """{choice: Backtest}"""
+    return {test.choice: test for test in backtest(History(session, TODAY, TODAY))}
 
 
-def test_linear_misses_what_differs_between_weekdays():
-    pies = tuple(10 * (weekday + 1) for weekday, _ in rows(84))
-    found = compare(rows(84), pies, 56)
-    # Weekdays 10 to 50 are all guessed as 30, weekends 60 and 70 as 65: (20+10+0+10+20+5+5) / 7
-    assert found["linear"] == Decimal("10.00")
-    assert found["boosting"] < Decimal("0.05")
+WEEKDAY, LINEAR, BOOSTING = Choice("weekday"), Choice("linear"), Choice("boosting")
 
 
-def test_the_last_4_weeks_are_never_learned_from(quiet, monkeypatch):
-    weekly(quiet, 84)
+def test_misses_by_hand(quiet):
+    """Two larges and a medium, always 20, 20 and 10 until the last 28 days: then 23, 18 and 14."""
+    for n in range(1, 71):
+        late = n <= 28
+        add_sales(quiet, ago(n), large_cheese=23 if late else 20, large_pepperoni=18 if late else 20,
+                  medium_cheese=14 if late else 10)
+    test = results_of(quiet)[WEEKDAY]
+    assert test.periods == 1
+    assert test.item_mae == 3               # (3 + 2 + 4) / 3
+    assert test.size_mae == Decimal("2.5")  # large: 41 - 40 = 1, medium: 4
+    assert test.shop_mae == 5               # 55 - 50
+
+
+@pytest.mark.parametrize("days, periods, learned_from", [
+    (28, 0, None), (29, 1, 1), (69, 1, 41), (70, 1, 42), (98, 2, 42), (154, 4, 42), (300, 4, 188)])
+def test_periods_need_6_weeks_before_them_or_fall_back_to_one(quiet, days, periods, learned_from):
+    weekly(quiet, days)
+    found = periods_to_test(History(quiet, TODAY, TODAY))
+    assert len(found) == periods
+    if found:
+        past, tested = found[-1]
+        assert len(past.total.days) == learned_from and len(tested) == 28
+
+
+def test_a_period_never_learns_from_its_own_days(quiet, monkeypatch):
+    weekly(quiet, 98)
     learned = []
-    monkeypatch.setattr(model, "fit", lambda method, rows, pies: learned.append(len(rows)) or fit(method, rows, pies))
-    compare.cache_clear()
-    history = model.History(quiet, TODAY, TODAY)
-    each = history.item(cheese(quiet))
-    assert learned == [56, 56] and each.days[55] == ago(29) and each.days[56] == ago(28)
+    monkeypatch.setattr(model, "fit", lambda method, rows, pies: learned.append((method, pies)) or fit(method, rows, pies))
+    model.predict_once.cache_clear()
+    found = periods_to_test(History(quiet, TODAY, TODAY))
+    for past, tested in found:
+        assert past.total.days[-1] < past.today == tested[0]
+    backtest(History(quiet, TODAY, TODAY))
+    assert {len(pies) for _, pies in learned} == {42, 70}  # the sales before each period, never all 98
 
 
-@pytest.mark.parametrize("linear, boosting, used", [("1", "2", "linear"), ("2", "1", "boosting"), ("1", "1", "boosting")])
-def test_the_model_that_misses_by_less_is_used_and_saved(quiet, monkeypatch, linear, boosting, used):
-    weekly(quiet, 84)
-    monkeypatch.setattr(model, "compare", lambda *_: {"linear": Decimal(linear), "boosting": Decimal(boosting)})
+def test_a_tie_goes_to_the_simpler_method(quiet):
+    weekly(quiet, 98, pies=lambda day: 20)
+    tests = backtest(History(quiet, TODAY, TODAY))
+    assert {test.size_mae for test in tests} == {0} and best(tests) == WEEKDAY
+    assert best([]) == WEEKDAY
+
+
+def test_each_method_can_win(quiet):
+    weekly(quiet, 98, games=[ago(n) for n in (3, 10, 24, 38, 45, 52, 66, 73, 80, 94)])
+    found = results_of(quiet)
+    assert best(list(found.values())) == BOOSTING  # only boosting knows about games
+    assert found[BOOSTING].size_mae < found[WEEKDAY].size_mae < found[LINEAR].size_mae
+
+
+def test_linear_wins_when_single_weekdays_are_noise(quiet):
+    """Fridays were high for 6 weeks by chance, and then weren't."""
+    weekly(quiet, 70, pies=lambda day: 40 if day.weekday() >= 5 else 27 if day.weekday() == 4 and day < ago(28)
+           else 18 if day.weekday() < 4 and day < ago(28) else 20)
+    assert best(backtest(History(quiet, TODAY, TODAY))) == LINEAR
+
+
+@pytest.mark.parametrize("choice, fridays", [(WEEKDAY, 50), (LINEAR, 30), (BOOSTING, 50)])
+def test_the_shops_choice_is_saved_and_used(quiet, monkeypatch, choice, fridays):
+    weekly(quiet, 98)
+    monkeypatch.setattr(model, "best", lambda _: choice)
     retrain(quiet, TODAY)
     retrain(quiet, TODAY)  # the same night again replaces, not duplicates
-    [(item, run)] = latest_runs(quiet)
-    assert (item.name, run.method, run.days) == ("Large cheese", used, 84)
-    assert (run.linear_mae, run.boosting_mae) == (Decimal(linear), Decimal(boosting))
-    assert on(quiet, FRIDAY).sizes["large"] == (30 if used == "linear" else 50)  # Fridays sell 50
+    monkeypatch.setattr(model, "best", None)  # from here on, the saved choice is read
+    tests = latest_tests(quiet)
+    assert [test.method for test in tests] == ["weekday", "linear", "boosting"]
+    assert [test.method for test in tests if test.used] == [choice.method]
+    assert tests[0].size_mae == 0 and tests[0].periods == 2
+    assert on(quiet, FRIDAY).sizes["large"] == fridays
+
+
+def test_a_new_pie_in_an_old_shop_uses_its_weekday_average(quiet, monkeypatch):
+    monkeypatch.setattr(model, "best", lambda _: LINEAR)
+    weekly(quiet, 98)
+    for n in range(1, 15):
+        add_sales(quiet, ago(n), medium_cheese=9 if ago(n).weekday() == 4 else 5)
+    result = on(quiet, FRIDAY)
+    assert two_sizes(result.sizes) == {"large": 30, "medium": 9}
+
+
+# ---------- Top-down ----------
+
+def small_sellers(session, days=98):
+    """Large cheese sells 10 to 70. Two mediums sell 3 and 1 on every day."""
+    weekly(session, days)
+    for n in range(1, days + 1):
+        add_sales(session, ago(n), medium_cheese=3, medium_pepperoni=1)
+
+
+def test_small_sellers_get_their_share_of_the_total(quiet, monkeypatch):
+    monkeypatch.setattr(model, "best", lambda _: Choice("weekday", top_down=True))
+    small_sellers(quiet)
+    history = History(quiet, TODAY, FRIDAY)
+    big, three, one = (named(quiet, MenuItem, name) for name in ("Large cheese", "Medium cheese", "Medium pepperoni"))
+    # 28 days: 4 weeks of 280 large, 84 and 28 mediums, 1232 in all
+    assert history.shares == {three.id: Decimal(84) / 1232, one.id: Decimal(28) / 1232}
+    pies = on(quiet, FRIDAY).pies
+    assert pies[big] == 50  # sells too many for a share
+    assert pies[three] == 54 * Decimal(84) / 1232 and pies[one] == 54 * Decimal(28) / 1232
+    assert sum(history.shares.values()) * 54 == pies[three] + pies[one]
+
+
+def test_top_down_is_only_tested_with_small_sellers(quiet):
+    weekly(quiet, 98)
+    assert not any(choice.top_down for choice in results_of(quiet))
+    for n in range(1, 99):
+        add_sales(quiet, ago(n), medium_cheese=3)
+    assert sum(choice.top_down for choice in results_of(quiet)) == 3
+
+
+def test_top_down_wins_when_a_small_seller_recently_caught_on(quiet):
+    """Shares come from the last 28 days, while a weekday average still remembers the slow months."""
+    for n in range(1, 155):
+        add_sales(quiet, ago(n), large_cheese=40, medium_cheese=4 if n <= 56 else 1)
+    found = results_of(quiet)
+    top_down = found[Choice("weekday", top_down=True)]
+    assert top_down.size_mae < found[WEEKDAY].size_mae
+    assert best([found[WEEKDAY], top_down]) == top_down.choice
+
+
+def test_a_deal_does_not_lift_other_small_sellers(quiet, monkeypatch):
+    monkeypatch.setattr(model, "best", lambda _: Choice("weekday", top_down=True))
+    small_sellers(quiet)
+    pie = named(quiet, MenuItem, "Medium cheese")
+    before = on(quiet, FRIDAY).pies
+    quiet.add(Deal(title="Deal", items=[{"menu_item_id": pie.id, "quantity": 1}], price_cents=1, weekdays=[4],
+                   status="live", starts_on=FRIDAY, ends_on=FRIDAY))
+    quiet.flush()
+    after = on(quiet, FRIDAY).pies
+    other = named(quiet, MenuItem, "Medium pepperoni")
+    assert after[pie] == 3 and after[other] == before[other]
+
+
+def test_an_event_reaches_small_sellers_through_the_total(quiet, monkeypatch):
+    monkeypatch.setattr(model, "best", lambda _: Choice("boosting", top_down=True))
+    games = [ago(n) for n in (10, 24, 38, 45, 52)]
+    weekly(quiet, 98, games=games)
+    for n in range(1, 99):
+        add_sales(quiet, ago(n), medium_cheese=6 if ago(n) in games else 3)
+    add_event(quiet, "game", "Bills vs. Jets", SUNDAY)
+    result = on(quiet, SUNDAY)
+    assert result.why[0].startswith("+") and "Bills vs. Jets" in result.why[0] and not result.not_counted
+    assert result.sizes["medium"] > 3
+
+
+def test_another_shops_sales_never_count(engine, quiet, other_shop):
+    from fme.db import shop_session
+    weekly(quiet, 98)
+    retrain(quiet, TODAY)
+    quiet.commit()
+    with shop_session(engine, other_shop[0]) as session:
+        assert latest_tests(session) == [] and not History(session, TODAY, TODAY).total.days
+        retrain(session, TODAY)
+        assert latest_tests(session) == []
+
+
+def test_the_pages_show_what_is_used(quiet, log_in, nine_am):
+    weekly(quiet, 98)
+    retrain(quiet, TODAY)
+    quiet.commit()
+    for path in ("/dough", "/forecast/week"):
+        page = log_in(MANAGER).get(path).text
+        assert "2 periods of 28 days" in page and page.count("✓ Used") == 1 and "Gradient boosting" in page
 
 
 def test_a_game_day_and_why(quiet):
@@ -152,10 +282,10 @@ def test_sizes_round_up_once(quiet):
     assert on(quiet, FRIDAY).sizes["large"] == 3
 
 
-def test_seeded_sales_boosting_beats_linear_for_every_pie(engine, pizzo):
+def test_seeded_sales_boosting_beats_the_others(engine, pizzo):
     from fme.db import shop_session
     with shop_session(engine, pizzo) as session:
         retrain(session, TODAY)
-        runs = latest_runs(session)
-        assert len(runs) == 4
-        assert all(run.boosting_mae < run.linear_mae and run.method == "boosting" for _, run in runs)
+        misses = {test.method: test.size_mae for test in latest_tests(session)}
+        assert misses["boosting"] < misses["weekday"] < misses["linear"]
+        assert [test.method for test in latest_tests(session) if test.used] == ["boosting"]

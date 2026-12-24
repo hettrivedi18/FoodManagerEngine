@@ -1,18 +1,23 @@
 """Expected pies per menu item, and why.
 
-With under 6 weeks of sales a pie's forecast is its average for that weekday. After that, two models are
-compared on the last 4 weeks, which they haven't seen, and the one that is off by less is used:
+With under 6 weeks of sales a pie's forecast is its average for that weekday. After that, the shop uses
+the method that was off by the least in rolling 28-day tests, each forecast only from the sales before it:
 
+    weekday   the average for that weekday, without event and deal days
     linear    v1's model: a straight line through weekdays and weekends
     boosting  gradient boosting, which also knows the weekday, events and deals
 
+Each can forecast every pie by itself, or top-down: the shop's total, shared out to the pies that sell few.
+
 An event only counts if the pie's past sales include one like it. Closed days are left out everywhere.
 """
+import copy
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import ROUND_CEILING, Decimal
-from functools import lru_cache
+from functools import cached_property, lru_cache
+from typing import NamedTuple
 
 from sklearn.ensemble import GradientBoostingRegressor
 from sklearn.linear_model import LinearRegression
@@ -21,16 +26,30 @@ from sqlalchemy import select
 from fme.costing import round_half_up
 from fme.deals import deals_by_day
 from fme.events import closed_between, events_between
-from fme.models import SIZES, DailySale, ForecastRun, MenuItem
+from fme.models import FORECAST_METHODS, SIZES, DailySale, ForecastBacktest, MenuItem
 from fme.shop import show_size
 
 LEARNING_WEEKS = 6
 TEST_DAYS = 28
+TEST_PERIODS = 4
+LOW_VOLUME = 5  # pies a day, on average over the last 28 days
 LOOK_BACK = timedelta(days=730)
 RUN_GOOD_FOR = timedelta(days=7)  # after this without a retrain, compare the models again
 WORTH_SAYING = 5  # percent
 METHOD_LABELS = {"weekday": "Weekday average", "linear": "Linear", "boosting": "Gradient boosting"}
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+class Choice(NamedTuple):
+    method: str
+    top_down: bool = False
+
+    @property
+    def label(self):
+        return METHOD_LABELS[self.method] + (", top-down for small sellers" if self.top_down else "")
+
+
+CHOICES = [Choice(method, top_down) for top_down in (False, True) for method in FORECAST_METHODS]  # simplest first
 
 
 def round_up(value):
@@ -49,7 +68,7 @@ class Forecast:
     @property
     def sizes(self):
         """Whole pies by size, rounded up."""
-        return {size: round_up(value) for size, value in by_size(self.pies).items()}
+        return {size: round_up(round_half_up(value, 6)) for size, value in by_size(self.pies).items()}
 
     @property
     def total(self):
@@ -93,18 +112,6 @@ def shared(row):
     return row
 
 
-@lru_cache(maxsize=2048)
-def compare(rows, quantities, first_test):
-    """{method: average pies a day it was off by}. Learns from rows before `first_test`, tested on the rest."""
-    found = {}
-    for method in ("linear", "boosting"):
-        model = fit(method, rows[:first_test], quantities[:first_test])
-        off = [abs(predict(model, method, row) - sold)
-               for row, sold in zip(rows[first_test:], quantities[first_test:])]
-        found[method] = round_half_up(sum(off, Decimal(0)) / len(off), 2)
-    return found
-
-
 # ---------- One shop's history ----------
 
 class History:
@@ -122,15 +129,92 @@ class History:
                 DailySale.sold_on.between(first, yesterday)).order_by(DailySale.sold_on)):
             if sale.sold_on not in self.closed:
                 self.sales[sale.menu_item_id][sale.sold_on] = sale.quantity
-        self.runs = {run.menu_item_id: run for run in session.scalars(
-            select(ForecastRun).where(ForecastRun.trained_on > today - RUN_GOOD_FOR, ForecastRun.trained_on <= today)
-            .order_by(ForecastRun.trained_on))}
-        self._items = {}
+        # Twice as far back as needed, for before().
+        self.runs = [(run.trained_on, Choice(run.method, run.top_down)) for run in session.scalars(
+            select(ForecastBacktest).where(
+                ForecastBacktest.trained_on > today - 2 * RUN_GOOD_FOR, ForecastBacktest.trained_on <= today,
+                ForecastBacktest.used, ForecastBacktest.periods > 0).order_by(ForecastBacktest.trained_on))]
+        self.learning_weeks = LEARNING_WEEKS
+        self._start()
+
+    def _start(self):
+        self._items, self._choice, self._total, self._shares = {}, None, None, None
+
+    def before(self, day, choice=None):
+        """This history as it stood that morning, without loading it again."""
+        past = copy.copy(self)
+        past.today = day
+        past.sales = {key: {when: pies for when, pies in sold.items() if when < day}
+                      for key, sold in self.sales.items()}
+        past._start()
+        past._choice = choice
+        return past
+
+    @property
+    def choice(self):
+        """The method this shop uses: from the last nightly retrain, or tested now."""
+        if self._choice is None:
+            self._choice = self._choose()
+        return self._choice
+
+    def _choose(self):
+        if self.weeks < self.learning_weeks:
+            return Choice("weekday")
+        saved = [choice for day, choice in self.runs if self.today - RUN_GOOD_FOR < day <= self.today]
+        return saved[-1] if saved else best(backtest(self))
 
     def item(self, item):
         if item.id not in self._items:
-            self._items[item.id] = ItemHistory(self, item)
+            self._items[item.id] = ItemHistory(self, self.sales.get(item.id, {}), item)
         return self._items[item.id]
+
+    @property
+    def total(self):
+        """The whole shop as if it were one pie."""
+        if self._total is None:
+            sold = defaultdict(int)
+            for item in self.menu:
+                for day, pies in self.sales.get(item.id, {}).items():
+                    sold[day] += pies
+            self._total = ItemHistory(self, dict(sold))
+        return self._total
+
+    @property
+    def shares(self):
+        """{menu item id: its share of the shop's pies over the last 28 days}, for pies that sell few.
+
+        A new pie's share is of the days since its first sale.
+        """
+        if self._shares is None:
+            self._shares, first = {}, self.today - timedelta(days=TEST_DAYS)
+            for item in self.menu:
+                sold = {day: pies for day, pies in self.sales.get(item.id, {}).items() if day >= first}
+                all_pies = sum(self.total.sold[day] for day in sold)
+                if all_pies and Decimal(sum(sold.values())) / len(sold) < LOW_VOLUME:
+                    self._shares[item.id] = Decimal(sum(sold.values())) / all_pies
+        return self._shares
+
+    def expect(self, item, day, without=(), choice=None):
+        """One pie's sales that day, or None with too little history."""
+        choice, each = choice or self.choice, self.item(item)
+        if choice.top_down and item.id in self.shares and not each.deals_on(day):
+            # Without the day's deals: those pies are extra, and none of them are this one.
+            pies = self.total.expect(day, choice.method, {*without, "deal"})
+            return None if pies is None else pies * self.shares[item.id]
+        return each.expect(day, choice.method, without)
+
+    def tested(self):
+        """{day: (pies expected, pies sold)} for the last 4 weeks, learning only from the sales before them."""
+        past, found = self.before(self.today - timedelta(days=TEST_DAYS), self.choice), {}
+        past.learning_weeks = min(self.learning_weeks, past.weeks)
+        for item in self.menu:
+            if not past.item(item).days:
+                continue
+            for day, sold in self.item(item).sold.items():
+                if day >= past.today:
+                    pies, so_far = past.expect(item, day) or Decimal(0), found.get(day, (0, 0))
+                    found[day] = so_far[0] + pies, so_far[1] + sold
+        return found
 
     def groups_on(self, day):
         return {event.group for event in self.events.get(day, [])}
@@ -151,19 +235,23 @@ class History:
 
 
 class ItemHistory:
-    def __init__(self, history, item):
-        self.history, self.menu_item = history, item
-        self.sold = history.sales.get(item.id, {})
-        self.days = sorted(self.sold)
+    """One pie's past sales, or the whole shop's when `item` is None."""
+
+    def __init__(self, history, sold, item=None):
+        self.history, self.sold, self.menu_item = history, sold, item
+        self.days = sorted(sold)
         self.groups = tuple(sorted(set().union(*(history.groups_on(day) for day in self.days))))
-        self.deal_days = {day for day in self.days if history.item_deals(item, day)}
+        self.deal_days = {day for day in self.days if self.deals_on(day)}
         self.ordinary = defaultdict(list)  # weekday -> pies, without events and deals
         for day in self.days:
             if day not in self.deal_days and not history.groups_on(day):
-                self.ordinary[day.weekday()].append(self.sold[day])
-        self.method = self._method()
+                self.ordinary[day.weekday()].append(sold[day])
+        self._found = {}
 
-    @property
+    def deals_on(self, day):
+        return self.history.item_deals(self.menu_item, day) if self.menu_item else self.history.deals.get(day, [])
+
+    @cached_property
     def weeks(self):
         """Weeks since the first sale, not counting weeks where nothing was entered."""
         if not self.days:
@@ -171,40 +259,23 @@ class ItemHistory:
         entered = {((self.history.today - day).days - 1) // 7 for day in self.days}
         return min((self.history.today - self.days[0]).days // 7, len(entered))
 
-    def _method(self):
-        if self.weeks < LEARNING_WEEKS:
-            return "weekday"
-        run = self.history.runs.get(self.menu_item.id)
-        if run and run.method != "weekday":
-            return run.method
-        maes = self.maes()
-        return min(("boosting", "linear"), key=maes.get) if maes else "weekday"
+    @property
+    def method(self):
+        return self._usable(self.history.choice.method)
+
+    def _usable(self, method):
+        """A pie that is new to the menu uses its weekday average, whatever the shop uses."""
+        return "weekday" if self.weeks < self.history.learning_weeks else method
 
     def row(self, day, without=()):
         """`without` holds event groups, or "deal", to leave out."""
         groups = self.history.groups_on(day) - set(without)
-        deal = "deal" not in without and bool(self.history.item_deals(self.menu_item, day))
+        deal = "deal" not in without and bool(self.deals_on(day))
         return shared((day.weekday(), *(group in groups for group in self.groups), deal))
 
+    @cached_property
     def _training(self):
         return tuple(self.row(day) for day in self.days), tuple(self.sold[day] for day in self.days)
-
-    def maes(self):
-        """None if there aren't sales both in the last 4 weeks and before them."""
-        first_test = sum(day < self.history.today - timedelta(days=TEST_DAYS) for day in self.days)
-        if self.weeks < LEARNING_WEEKS or not 0 < first_test < len(self.days):
-            return None
-        return compare(*self._training(), first_test)
-
-    def tested(self):
-        """{day: pies expected} for the last 4 weeks, from a model that learned only from the sales before them."""
-        first_test = sum(day < self.history.today - timedelta(days=TEST_DAYS) for day in self.days)
-        if self.method == "weekday" or not first_test:
-            return {}
-        rows, pies = self._training()
-        fitted = fit(self.method, rows[:first_test], pies[:first_test])
-        return {day: predict(fitted, self.method, row)
-                for day, row in zip(self.days[first_test:], rows[first_test:])}
 
     def usual(self, weekday):
         """Average pies on that weekday without an event or deal, or None."""
@@ -217,20 +288,97 @@ class ItemHistory:
                  if not self.history.groups_on(day) and (usual := self.usual(day.weekday()))]
         return Decimal(sum(sold for sold, _ in pairs)) / sum(usual for _, usual in pairs) if pairs else None
 
-    @property
-    def knows_deals(self):
+    def knows_deals(self, method):
         """The model has learned from this pie's own deals, so it doesn't need an estimate."""
-        return self.method == "boosting" and bool(self.deal_days)
+        return self._usable(method) == "boosting" and bool(self.deal_days)
 
-    def expect(self, day, without=()):
+    def expect(self, day, method, without=()):
         """Pies on that day, or None with too little history."""
-        if self.method == "weekday":
+        method = self._usable(method)
+        if method == "weekday" or not self.days:
             pies = self.usual(day.weekday())
         else:
-            pies = predict_once(self.method, *self._training(), self.row(day, without))
-        if pies and "deal" not in without and not self.knows_deals and self.history.item_deals(self.menu_item, day):
+            key = method, self.row(day, without)
+            if key not in self._found:
+                self._found[key] = predict_once(method, *self._training, key[1])
+            pies = self._found[key]
+        if pies and "deal" not in without and not self.knows_deals(method) and self.deals_on(day):
             pies *= self.history.lift() or 1
         return pies
+
+
+# ---------- Choosing the shop's method ----------
+
+@dataclass
+class Backtest:
+    """How far off a choice was, in pies a day. The size is what counts, because dough is made by size."""
+    choice: Choice
+    item_mae: Decimal
+    size_mae: Decimal
+    shop_mae: Decimal
+    periods: int
+
+
+def _average(misses):
+    return sum(misses, Decimal(0)) / len(misses)
+
+
+def periods_to_test(history):
+    """[(history before it, its days with sales)] for up to 4 periods of 28 days, newest first.
+
+    Each needs 6 weeks of sales before it. A shop too new for that gets its last 28 days, if it sold before them.
+    """
+    found = []
+    for n in range(1, TEST_PERIODS + 1):
+        past = history.before(history.today - timedelta(days=TEST_DAYS * n))
+        if past.weeks < LEARNING_WEEKS:
+            if found or not past.total.days:
+                break
+            past.learning_weeks = 0
+        days = [day for day in history.total.days if past.today <= day < past.today + timedelta(days=TEST_DAYS)]
+        if days:
+            found.append((past, days))
+        if not past.learning_weeks:
+            break
+    return found
+
+
+def misses(history, past, days, choice):
+    """(per pie, per size, whole shop): how far off each number was on `days`, forecast from `past`."""
+    pies, sizes, shop = [], [], []
+    menu = [item for item in history.menu if past.item(item).days]
+    for day in days:
+        off = defaultdict(Decimal)
+        for item in menu:
+            if day in history.item(item).sold:
+                miss = (past.expect(item, day, choice=choice) or Decimal(0)) - history.item(item).sold[day]
+                pies.append(abs(miss))
+                off[item.recipe.size] += miss
+        if off:
+            sizes += [abs(miss) for miss in off.values()]
+            shop.append(abs(sum(off.values())))
+    return pies, sizes, shop
+
+
+def worth_testing(periods):
+    """Top-down only differs in a shop with small sellers."""
+    return [choice for choice in CHOICES if not choice.top_down or any(past.shares for past, _ in periods)]
+
+
+def backtest(history):
+    """A Backtest for every choice, or [] with too few sales to test."""
+    periods, found = periods_to_test(history), []
+    for choice in worth_testing(periods):
+        parts = [misses(history, past, days, choice) for past, days in periods]
+        pies, sizes, shop = (sum(kind, []) for kind in zip(*parts)) if parts else ([], [], [])
+        if pies:
+            found.append(Backtest(choice, _average(pies), _average(sizes), _average(shop), len(periods)))
+    return found
+
+
+def best(tests):
+    """The choice with the lowest miss per size. A tie goes to the simpler one, which comes first."""
+    return min(tests, key=lambda test: test.size_mae).choice if tests else Choice("weekday")
 
 
 # ---------- The forecast ----------
@@ -251,7 +399,7 @@ def _forecast_day(history, day):
         return Forecast(closed=history.closed[day])
     result = Forecast()
     for item in history.menu:
-        pies = history.item(item).expect(day)
+        pies = history.expect(item, day)
         if pies is None:
             result.missing.append(item.name)
         else:
@@ -276,7 +424,7 @@ def _change(result, without):
 def _explain(history, day, result):
     items = {item: history.item(item) for item in result.pies}
     for event in history.events.get(day, []):
-        change = _change(result, {item: each.expect(day, {event.group}) for item, each in items.items()})
+        change = _change(result, {item: history.expect(item, day, {event.group}) for item in items})
         if change is None:
             result.not_counted.append(event.name)
         else:
@@ -284,11 +432,11 @@ def _explain(history, day, result):
             if change:
                 result.event_why.append(result.why[-1])
     for deal in history.deals.get(day, []):
-        change = _change(result, {item: each.expect(day, {"deal"}) for item, each in items.items()})
+        change = _change(result, {item: history.expect(item, day, {"deal"}) for item in items})
         if change is None:
             result.not_counted.append(deal.title)
             continue
-        guessed = any(not items[item].knows_deals for item in items if history.item_deals(item, day))
+        guessed = any(not items[item].knows_deals(history.choice.method) for item in items if history.item_deals(item, day))
         result.why.append((f"{change}: {deal.title}" if change else f"{deal.title}: about a usual day")
                           + (" (an estimate from your past deals)" if guessed else ""))
     result.why.append(_weekday_reason(items, day))
@@ -313,26 +461,28 @@ def learning(session, today):
 
 
 def retrain(session, today):
-    """Compare the models again and save the result, one row per pie. Runs every night."""
+    """Test every choice again and save the result, one row each. Runs every night."""
     history = History(session, today, today)
-    history.runs = {}
-    saved = {run.menu_item_id: run for run in session.scalars(
-        select(ForecastRun).where(ForecastRun.trained_on == today))}
-    for item in history.menu:
-        each = history.item(item)
-        if not each.days:
-            continue
-        run = saved.get(item.id) or ForecastRun(menu_item_id=item.id, trained_on=today)
-        maes = each.maes() or {}
-        run.days, run.method = len(each.days), each.method
-        run.linear_mae, run.boosting_mae = maes.get("linear"), maes.get("boosting")
-        session.add(run)
+    history.runs = []
+    if not history.total.days:
+        return
+    tests = [] if history.weeks < LEARNING_WEEKS else backtest(history)
+    history._choice = best(tests)
+    for run in session.scalars(select(ForecastBacktest).where(ForecastBacktest.trained_on == today)):
+        session.delete(run)
+    session.flush()
+    for test in tests or [Backtest(history.choice, None, None, None, 0)]:  # still learning: nothing to test yet
+        session.add(ForecastBacktest(
+            trained_on=today, method=test.choice.method, top_down=test.choice.top_down, periods=test.periods,
+            used=test.choice == history.choice,
+            **{name: None if (mae := getattr(test, name)) is None else round_half_up(mae, 3)
+               for name in ("item_mae", "size_mae", "shop_mae")}))
     session.flush()
 
 
-def latest_runs(session):
-    """[(menu item, ForecastRun)] from the last retrain."""
-    newest = session.scalar(select(ForecastRun.trained_on).order_by(ForecastRun.trained_on.desc()).limit(1))
-    return session.execute(
-        select(MenuItem, ForecastRun).join(MenuItem, MenuItem.id == ForecastRun.menu_item_id)
-        .where(ForecastRun.trained_on == newest).order_by(MenuItem.id)).all() if newest else []
+def latest_tests(session):
+    """[ForecastBacktest] from the last retrain, or [] if the shop was still learning."""
+    newest = session.scalar(select(ForecastBacktest.trained_on).order_by(ForecastBacktest.trained_on.desc()).limit(1))
+    return session.scalars(select(ForecastBacktest).where(
+        ForecastBacktest.trained_on == newest, ForecastBacktest.periods > 0)
+        .order_by(ForecastBacktest.id)).all() if newest else []
