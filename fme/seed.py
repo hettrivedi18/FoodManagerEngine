@@ -51,6 +51,7 @@ STAFF = [  # name, job, hourly wage in cents. Priya is 17.
     ("Ana Lopez", "dishwasher", 1600),
 ]
 MINORS = {"Priya Nair"}
+ALSO_JOBS = {"Sam Rivera": ["oven"]}
 
 PAST_WEEKS = 4
 SHIFTS = [  # name, weekdays (0 = Monday), start hour, end hour, unpaid break in minutes
@@ -197,7 +198,7 @@ def _fill(session, end_date, demo=False):
         user = User(email=f"{name.split()[0].lower()}@pizzo.example", name=name, role="staff")
         save(user)
         save(StaffProfile(user_id=user.id, job=job, hourly_wage_cents=wage, hired_on=days[0],
-                          minor=name in MINORS))
+                          minor=name in MINORS, also_jobs=ALSO_JOBS.get(name, [])))
 
     stock = {}
     for name, unit, label, size, price in INGREDIENTS:
@@ -265,7 +266,7 @@ def _fill(session, end_date, demo=False):
                for n, count in enumerate(sold)))
 
     _fill_kitchen(session, end_date, stock, save)
-    _fill_schedule(session, end_date + timedelta(days=1), save)
+    _fill_schedule(session, end_date + timedelta(days=1), save, demo)
 
 
 def _fill_kitchen(session, end_date, stock, save):
@@ -331,8 +332,8 @@ def _fill_kitchen(session, end_date, stock, save):
     save(*(Goal(metric=metric, period=period, target=Decimal(target)) for metric, period, target in GOALS))
 
 
-def _fill_schedule(session, today, save):
-    """Published shifts up to this week, next week's draft, and three requests waiting."""
+def _fill_schedule(session, today, save, demo):
+    """Published shifts up to this week, next week's draft, and requests waiting."""
     staff = {user.name: profile for profile, user in session.execute(
         select(StaffProfile, User).join(User, User.id == StaffProfile.user_id))}
     save(*(Availability(staff_profile_id=staff[name].id, weekday=weekday,
@@ -359,11 +360,11 @@ def _fill_schedule(session, today, save):
                     ends_at=to_utc(session, datetime.combine(week[weekday], time(last))))
                 save(shift)
 
-    # Dee calls in sick for their next published shift, if this week has one left.
+    # Dee calls in sick for their next published shift, if this week has one left. In the demo they do it live.
     dee, now = staff["Dee Carter"], to_utc(session, datetime.combine(today, time(8)))
     coming = [shift for (name, day, _), shift in shifts.items()
               if name == "Dee Carter" and today < day < this_week + timedelta(days=7)]
-    if coming:
+    if coming and not demo:
         call_in_sick(session, dee, coming[0], "Fever.", now)
     away = this_week + timedelta(days=16)
     ask_time_off(session, staff["Jo Kowalski"], away, away + timedelta(days=2), "Family visit.", today)

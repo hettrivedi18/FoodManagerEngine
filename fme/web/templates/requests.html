@@ -6,6 +6,9 @@
     <div class="head"><h2 id="wait-h">Waiting for you</h2></div>
     <ul class="rows">{% for ask, name in pending %}
       <li class="ask-row"><div><b>{{ name }}</b> · {{ summary(ask) }}{% if ask.kind == "swap" %}<br>{{ names[ask.coworker_id] }} agreed to take it.{% endif %}{% if ask.details %}<small>“{{ ask.details }}”</small>{% endif %}
+          {% if ask.kind == "pickup" %}{% set fit, why = pickups[ask.id] %}
+          {% if fit %}<small>{{ fit.minutes | hours }} hours that week with this shift.</small>{% for warning in fit.warnings %}<span class="status warn"><span aria-hidden="true">!</span> {{ warning.rule }}</span><small>{{ warning.text }}</small>{% endfor %}
+          {% else %}<span class="status miss">Can't be approved</span><small>{{ why }}</small>{% endif %}{% endif %}
           {% if ask.kind == "sick" %}<small>Uses {{ ask.sick_minutes | hours }} hours of sick leave.</small>{% endif %}
           {% if ask.kind == "pay_advance" %}<small>NY needs written repayment terms, signed before you give the money. This only records your answer.</small>{% endif %}</div>
         {% if ask.kind == "sick" %}<div class="buttons">{% for person in covers.get(ask.id, []) %}

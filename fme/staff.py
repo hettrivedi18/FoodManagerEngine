@@ -17,9 +17,9 @@ def profile_of(session, user_id):
     return session.scalar(select(StaffProfile).where(StaffProfile.user_id == user_id))
 
 
-def save_profile(session, user, by_id, job, wage_cents, minor, today):
+def save_profile(session, user, by_id, job, also_jobs, wage_cents, minor, today):
     """Create or change someone's job and pay. Only managers can be salaried (no hourly wage)."""
-    if job not in JOBS:
+    if job not in JOBS or not set(also_jobs) <= set(JOBS):
         raise Problem("Choose a job.")
     if wage_cents is None and user.role != "manager":
         raise Problem("Enter an hourly wage.")
@@ -31,6 +31,7 @@ def save_profile(session, user, by_id, job, wage_cents, minor, today):
         session.add(profile)
     old = profile.hourly_wage_cents
     profile.job, profile.hourly_wage_cents, profile.minor = job, wage_cents, minor
+    profile.also_jobs = [other for other in JOBS if other in also_jobs and other != job]
     if old != wage_cents:
         record_audit(session, by_id, "wage_changed", for_user_id=user.id, old_cents=old, new_cents=wage_cents)
     session.flush()

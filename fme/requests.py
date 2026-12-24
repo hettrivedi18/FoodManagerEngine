@@ -1,16 +1,17 @@
-"""Staff requests: sick calls, time off, swaps and pay advances. `now` is UTC."""
+"""Staff requests: sick calls, time off, swaps, open shifts and pay advances. `now` is UTC."""
 from datetime import timedelta
 
 from sqlalchemy import func, or_, select
 
-from fme.models import Request, StaffProfile, User
+from fme.models import Request, Schedule, Shift, StaffProfile, User
 from fme.notifications import notify
-from fme.ny_rules import block
+from fme.ny_rules import Rules, block
 from fme.pay import sick_balance
-from fme.schedule import assign, close_swaps, describe
+from fme.schedule import assign, check_cover, close_asks, cover, describe
 from fme.shop import Problem
 
-LABELS = {"sick": "Sick call", "time_off": "Time off", "swap": "Swap", "pay_advance": "Pay advance"}
+LABELS = {"sick": "Sick call", "time_off": "Time off", "swap": "Swap", "pay_advance": "Pay advance",
+          "pickup": "Open shift"}
 MAX_ADVANCE_CENTS = 200_000
 
 
@@ -32,7 +33,7 @@ def call_in_sick(session, profile, shift, details, now):
     """Takes effect at once: the shift needs cover. Uses the sick leave they have."""
     _check_shift(profile, shift, now)
     item = block(session, shift)
-    close_swaps(session, shift)
+    close_asks(session, shift)
     request = _add(session, profile, "sick", details, shift_id=shift.id, starts_on=item.day, ends_on=item.day,
                    sick_minutes=min(item.minutes, sick_balance(session, profile, now)))
     shift.staff_profile_id, shift.called_out_id = None, profile.id
@@ -60,6 +61,43 @@ def ask_swap(session, profile, shift, coworker, details, now):
     notify(session, coworker.user_id, f"{profile.user.name} asks you to take {describe(session, shift)}. "
                                       "Answer under Requests.")
     return request
+
+
+def _asked_for(session, profile):
+    """Ids of open shifts this person is waiting to hear about."""
+    return set(session.scalars(select(Request.shift_id).where(
+        Request.staff_profile_id == profile.id, Request.kind == "pickup", Request.status == "pending")))
+
+
+def open_shifts(session, profile, now):
+    """[(shift, their week in minutes with it, already asked)] for published shifts this person could take."""
+    rules, asked, found = Rules(session), _asked_for(session, profile), []
+    for shift in session.scalars(
+            select(Shift).join(Schedule, Schedule.id == Shift.schedule_id)
+            .where(Schedule.status == "published", Shift.staff_profile_id.is_(None), Shift.starts_at > now,
+                   Shift.job.in_(profile.jobs)).order_by(Shift.starts_at, Shift.id)):
+        try:
+            found.append((shift, check_cover(session, shift, profile, rules).minutes, shift.id in asked))
+        except Problem:
+            continue
+    return found
+
+
+def _check_open(shift, now):
+    if shift is None or shift.staff_profile_id is not None or shift.schedule.status != "published" \
+            or shift.starts_at <= now:
+        raise Problem("This shift isn't open anymore.")
+
+
+def ask_pickup(session, profile, shift, now):
+    """Ask for an open shift. The manager decides."""
+    _check_open(shift, now)
+    if shift.job not in profile.jobs:
+        raise Problem("This shift is for a job you don't work. Talk to your manager.")
+    if shift.id in _asked_for(session, profile):
+        raise Problem("You already asked for this shift.")
+    check_cover(session, shift, profile)
+    return _add(session, profile, "pickup", None, shift_id=shift.id)
 
 
 def ask_pay_advance(session, profile, amount_cents, details):
@@ -111,9 +149,14 @@ def decide(session, request, approve, user_id, now):
             raise Problem("This shift changed or already started, so it can't be swapped.")
         assign(session, shift, coworker)
         notify(session, coworker.user_id, f"New shift: {describe(session, shift)}.")
+    if request.kind == "pickup" and approve:
+        _check_open(request.shift, now)
+        check_cover(session, request.shift, person)  # their week may have changed since they asked
     request.status = "approved" if approve else "denied"
     request.decided_by_id, request.decided_at = user_id, now
-    if request.kind != "sick":
+    if request.kind == "pickup" and approve:
+        cover(session, request.shift, person, user_id, now)  # tells them, and closes other people's requests
+    elif request.kind != "sick":
         notify(session, person.user_id, f"{summary(session, request)}: {request.status}.")
     session.flush()
 

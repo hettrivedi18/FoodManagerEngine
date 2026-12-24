@@ -7,6 +7,9 @@
     <form method="post" action="{{ url_for('pages.staff_member', user_id=person.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       {% set job = request.form.get("job", profile.job if profile else "") %}
       <div class="field"><label for="job">Job</label><select id="job" name="job" required><option value="">Choose a job</option>{% for value, label in jobs.items() %}<option value="{{ value }}"{{ " selected" if value == job }}>{{ label }}</option>{% endfor %}</select></div>
+      {% set also = request.form.getlist("also_jobs") if request.form else (profile.also_jobs if profile else []) %}
+      <fieldset><legend>Also works</legend><p class="sub">They can pick up open shifts for these jobs too.</p>
+        {% for value, label in jobs.items() %}<label class="check"><input type="checkbox" name="also_jobs" value="{{ value }}"{{ " checked" if value in also }}> {{ label }}</label>{% endfor %}</fieldset>
       <div class="field"><label for="wage">Hourly wage ($)</label>
         <input id="wage" name="wage" inputmode="decimal" aria-describedby="wage-help" value="{{ request.form.get('wage', '%.2f' | format(profile.hourly_wage_cents / 100) if profile and profile.hourly_wage_cents is not none else '') }}"{{ " required" if person.role == "staff" }}>
         <p class="sub" id="wage-help">NY minimum here is ${{ minimum }}.{% if person.role == "manager" %} Leave empty if salaried. Salaried managers get no wage or overtime warnings: check with NY DOL that they're exempt.{% endif %}</p></div>

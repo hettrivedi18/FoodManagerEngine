@@ -43,11 +43,26 @@ def coming_shifts(profile):
 @bp.get("/my-shifts")
 @staff_view
 def my_shifts(profile):
+    return my_shifts_page(profile)
+
+
+def my_shifts_page(profile, **_):
     weeks = {}
     for shift in coming_shifts(profile):
         shown = cell(shift)
         weeks.setdefault(monday_of(shown["start"].date()), []).append(shown)
-    return render_template("my_shifts.html", weeks=weeks, this_week=monday_of(shop_today(g.db)))
+    return render_template("my_shifts.html", weeks=weeks, this_week=monday_of(shop_today(g.db)), open_shifts=[
+        (cell(shift), minutes, asked) for shift, minutes, asked in request_rules.open_shifts(g.db, profile, now_utc(g.db))])
+
+
+@bp.post("/my-shifts/<int:shift_id>/pick-up")
+@staff_view
+@forms.or_show(my_shifts_page)
+def ask_pickup(profile, shift_id):
+    request_rules.ask_pickup(g.db, profile, forms.find(Shift, shift_id), now_utc(g.db))
+    g.db.commit()
+    flash("Asked. Your manager decides, and you'll get a notification.")
+    return redirect(url_for("pages.my_shifts"))
 
 
 # ---------- Availability ----------

@@ -76,7 +76,8 @@ def test_same_job_comes_first(quiet, sick):
     staff(quiet, "Priya").job = "oven"
     quiet.flush()
     found = covers(quiet, sick[0])
-    assert names(found)[0] == "Priya" and found[0].same_job and not found[1].same_job and not found[0].asked
+    assert names(found)[:2] == ["Priya", "Sam"] and not found[0].asked  # Sam also works oven
+    assert [each.same_job for each in found[:3]] == [True, True, False]
 
 
 def test_sick_leave_is_earned_used_and_kept(quiet):

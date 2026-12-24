@@ -8,6 +8,14 @@
     <ul class="rows">{% for shift in shifts %}<li><div><b>{{ shift.start | day }}</b><small>{{ shift.job }}</small></div><b>{{ shift.start | clock }} – {{ shift.end | clock }}</b></li>{% endfor %}</ul>
   </section>
   {% else %}<section class="panel"><h2>No shifts coming up</h2><p class="sub">New shifts show here when your manager publishes the schedule.</p></section>{% endfor %}
+  <section class="panel" aria-labelledby="open-h">
+    <div class="head"><div><h2 id="open-h">Open shifts</h2><p class="sub">Shifts you could pick up. Your manager decides.</p></div></div>
+    <ul class="rows">{% for shift, minutes, asked in open_shifts %}
+      <li><div><b>{{ shift.start | day }}, {{ shift.start | clock }} – {{ shift.end | clock }}</b><small>{{ shift.job }} · {{ minutes | hours }} hours that week with this shift</small></div>
+        {% if asked %}<span class="status warn">Waiting for your manager</span>
+        {% else %}<form method="post" action="{{ url_for('pages.ask_pickup', shift_id=shift.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act primary">Ask for this shift<span class="visually-hidden">, {{ shift.start | day }}, {{ shift.job }}</span></button></form>{% endif %}</li>
+      {% else %}<li>No open shifts fit your jobs, availability and hours right now.</li>{% endfor %}</ul>
+  </section>
   <p><a class="act" href="{{ url_for('pages.my_requests') }}">Can't make a shift?</a></p>
 </div>
 {% endblock %}

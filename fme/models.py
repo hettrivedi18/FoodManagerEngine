@@ -200,8 +200,13 @@ class StaffProfile(ShopOwned, Base):
     hourly_wage_cents: Mapped[int | None] = mapped_column(Cents)  # empty = salaried
     hired_on: Mapped[date]
     minor: Mapped[bool] = mapped_column(default=False)  # 16 or 17 years old
+    also_jobs: Mapped[list] = mapped_column(JSON, default=list)  # other jobs they can work
 
     user: Mapped[User] = relationship(viewonly=True)
+
+    @property
+    def jobs(self):
+        return [self.job, *self.also_jobs]
 
 
 class Availability(ShopOwned, Base):
@@ -545,7 +550,7 @@ class Request(ShopOwned, Base):
     links = {"staff_profile_id": "staff_profiles", "shift_id": "shifts", "coworker_id": "staff_profiles",
              "decided_by_id": "users"}
     rules = (
-        one_of("kind", "sick", "time_off", "swap", "pay_advance"),
+        one_of("kind", "sick", "time_off", "swap", "pay_advance", "pickup"),
         one_of("status", "pending", "approved", "denied"),
     )
 

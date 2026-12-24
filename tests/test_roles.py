@@ -13,7 +13,7 @@ STAFF_ONLY = {"pages.my_shifts", "pages.availability", "pages.my_requests", "pag
               "pages.documents", "pages.notifications", "pages.log_complaint", "pages.staff_complaint",
               "pages.save_availability", "pages.call_in_sick", "pages.ask_time_off", "pages.ask_swap",
               "pages.ask_pay_advance", "pages.answer_swap", "pages.cancel_request", "pages.my_document",
-              "pages.read_notifications"}
+              "pages.read_notifications", "pages.ask_pickup"}
 
 
 def visits(app, skip):
@@ -126,7 +126,7 @@ def test_another_shops_staff_records_are_not_found(engine, log_in, other_shop):
     assert maria.post(f"/requests/{ask_id}", data={"answer": "approve"}).status_code == 404
     assert maria.post("/schedule/shifts/new", data=person).status_code == 400
     assert sam.get(f"/documents/{file_id}").status_code == 404
-    for path in (f"/my-requests/{ask_id}/answer", f"/my-requests/{ask_id}/cancel"):
+    for path in (f"/my-requests/{ask_id}/answer", f"/my-requests/{ask_id}/cancel", f"/my-shifts/{shift_id}/pick-up"):
         assert sam.post(path).status_code == 404, path
 
 

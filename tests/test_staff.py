@@ -25,6 +25,18 @@ def test_edit_a_profile_and_audit_the_wage(quiet, log_in):
     assert [row.details for row in rows] == [{"for_user_id": sam.user_id, "old_cents": 1900, "new_cents": 1950}]
 
 
+def test_also_works_jobs(quiet, log_in):
+    maria, sam = log_in(MANAGER), staff(quiet, "Sam")
+    assert "Dough, also Oven" in maria.get("/staff").text
+    assert edit(maria, sam.user_id, job="dough_maker", also_jobs=["dough_maker", "driver", "cashier"]).status_code == 302
+    quiet.expire_all()
+    assert sam.jobs == ["dough_maker", "cashier", "driver"]  # never the main job twice
+    assert edit(maria, sam.user_id, also_jobs=["boss"]).status_code == 400
+    assert edit(maria, sam.user_id, job="dough_maker").status_code == 302  # nothing ticked
+    quiet.expire_all()
+    assert sam.also_jobs == []
+
+
 def test_low_wages_warn_and_bad_ones_are_refused(quiet, log_in):
     maria, sam = log_in(MANAGER), staff(quiet, "Sam")
     reply = maria.post(f"/staff/{sam.user_id}", data={"job": "oven", "wage": "15.99"}, follow_redirects=True)

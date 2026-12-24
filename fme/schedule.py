@@ -12,7 +12,7 @@ from fme.models import JOBS, Availability, Request, Schedule, Shift, StaffProfil
 from fme.ny_rules import Rules, RuleWarning, block, minor_warnings, warnings, worked
 from fme.notifications import notify
 from fme.security import record_audit
-from fme.shop import Problem, show_clock, to_local, to_utc
+from fme.shop import Problem, show_clock, show_hours, to_local, to_utc
 
 JOB_LABELS = {"dough_maker": "Dough", "pizza_maker": "Pizza maker", "oven": "Oven", "cashier": "Cashier",
               "driver": "Delivery", "dishwasher": "Dishwasher"}
@@ -82,13 +82,18 @@ def _tell(session, shift, profile_id, message):
         notify(session, session.get(StaffProfile, profile_id).user_id, message)
 
 
-def close_swaps(session, shift):
-    """The shift changed, so swaps people asked for no longer match it."""
-    for swap in session.scalars(select(Request).where(
-            Request.shift_id == shift.id, Request.kind == "swap", Request.status == "pending")):
-        swap.status = "denied"
-        notify(session, session.get(StaffProfile, swap.staff_profile_id).user_id,
-               f"Your swap for {describe(session, shift)} was closed because the shift changed.")
+def close_asks(session, shift):
+    """The shift changed or was filled, so swaps and pick-ups people asked for no longer match it."""
+    for ask in session.scalars(select(Request).where(
+            Request.shift_id == shift.id, Request.kind.in_(("swap", "pickup")), Request.status == "pending")):
+        if ask.kind == "pickup" and ask.staff_profile_id == shift.staff_profile_id:
+            ask.status = "approved"  # the manager gave them the shift another way
+            continue
+        ask.status = "denied"
+        filled = ask.kind == "pickup" and shift.staff_profile_id is not None
+        notify(session, session.get(StaffProfile, ask.staff_profile_id).user_id,
+               f"Your {'swap' if ask.kind == 'swap' else 'request'} for {describe(session, shift)} was closed because "
+               f"{'someone else has it now' if filled else 'the shift changed'}.")
 
 
 def settle_sick_calls(session, shift, user_id, now):
@@ -125,7 +130,7 @@ def save_shift(session, shift, profile, job, day, starts, ends, break_minutes, u
 
     changed = values != (shift.schedule_id, job, starts_at, ends_at, shift.staff_profile_id)
     if before and changed:
-        close_swaps(session, shift)
+        close_asks(session, shift)
     if profile:
         settle_sick_calls(session, shift, user_id, now)
     if changed:
@@ -148,12 +153,13 @@ def cover(session, shift, profile, user_id, now):
         raise Problem("Someone already has this shift.")
     assign(session, shift, profile)
     settle_sick_calls(session, shift, user_id, now)
+    close_asks(session, shift)
     _tell(session, shift, profile.id, f"New shift: {describe(session, shift)}.")
     session.flush()
 
 
 def delete_shift(session, shift):
-    close_swaps(session, shift)
+    close_asks(session, shift)
     _tell(session, shift, shift.staff_profile_id, f"You're no longer working {describe(session, shift)}.")
     for request in session.scalars(select(Request).where(Request.shift_id == shift.id)):
         request.shift_id = None
@@ -290,35 +296,55 @@ def available(rows, item):
 class Cover:
     profile: StaffProfile
     minutes: int            # their week, with this shift
-    same_job: bool
+    same_job: bool          # their main job, or one they also work
     asked: bool             # False: they haven't set their availability
     warnings: list          # new ones this shift would add
 
 
+def check_cover(session, shift, profile, rules=None):
+    """What taking this shift means for someone's week. Raises Problem if they can't take it."""
+    rules, item, name = rules or Rules(session), block(session, shift), profile.user.name
+    monday = monday_of(item.day)
+    if not profile.user.active:
+        raise Problem(f"{name} is deactivated.")
+    if session.scalar(select(Request.id).where(Request.staff_profile_id == profile.id, Request.kind == "sick",
+                                               Request.starts_on == item.day).limit(1)):
+        raise Problem(f"{name} called in sick that day.")
+    free = available(session.scalars(select(Availability).where(
+        Availability.staff_profile_id == profile.id)).all(), item)
+    if free is False:
+        raise Problem(f"{name} isn't available then.")
+    if time_off(session, profile.id, item):
+        raise Problem(f"{name} has approved time off then.")
+    clash = overlapping(session, profile.id, shift.starts_at, shift.ends_at, shift.id)
+    if clash:
+        raise Problem(f"{name} already works {describe(session, clash)}.")
+
+    before = [block(session, other) for other in week_shifts(session, monday, Shift.staff_profile_id == profile.id)]
+    after = [*before, item]
+    limit = rules.get("overtime", item.day)["after_hours"]
+    if worked(after) > limit * 60:
+        raise Problem(f"{name} would work {show_hours(worked(after))} hours that week, over {limit}.")
+    out, out_next = school_out(session, monday), school_out(session, monday + timedelta(days=7))
+    if profile.minor:
+        old = minor_warnings(rules, before, out, out_next)
+        new = [each.text for each in minor_warnings(rules, after, out, out_next) if each not in old]
+        if new:
+            raise Problem(f"{name} is under 18. {'; '.join(new)}.")
+    old = warnings(rules, before, profile.hourly_wage_cents, profile.minor, out, out_next)
+    return Cover(profile, worked(after), shift.job in profile.jobs, free is not None, [
+        new for new in warnings(rules, after, profile.hourly_wage_cents, profile.minor, out, out_next)
+        if new not in old])
+
+
 def covers(session, shift):
     """Who could take this shift without going into overtime. Same job first, then fewest hours."""
-    rules, item = Rules(session), block(session, shift)
-    monday = monday_of(item.day)
-    limit = rules.get("overtime", item.day)["after_hours"] * 60
-    out, out_next = school_out(session, monday), school_out(session, monday + timedelta(days=7))
-    sick = {call.staff_profile_id for call in session.scalars(select(Request).where(
-        Request.kind == "sick", Request.starts_on == item.day))}
-    found = []
+    rules, found = Rules(session), []
     for profile, _ in people(session):
-        free = available(session.scalars(select(Availability).where(
-            Availability.staff_profile_id == profile.id)).all(), item)
-        if profile.id in sick or free is False or time_off(session, profile.id, item) \
-                or overlapping(session, profile.id, shift.starts_at, shift.ends_at, shift.id):
+        try:
+            found.append(check_cover(session, shift, profile, rules))
+        except Problem:
             continue
-        before = [block(session, other) for other in week_shifts(session, monday, Shift.staff_profile_id == profile.id)]
-        after = [*before, item]
-        if worked(after) > limit or (profile.minor and set(minor_warnings(rules, after, out, out_next))
-                                     - set(minor_warnings(rules, before, out, out_next))):
-            continue
-        old = warnings(rules, before, profile.hourly_wage_cents, profile.minor, out, out_next)
-        found.append(Cover(profile, worked(after), profile.job == shift.job, free is not None, [
-            new for new in warnings(rules, after, profile.hourly_wage_cents, profile.minor, out, out_next)
-            if new not in old]))
     return sorted(found, key=lambda cover: (not cover.same_job, cover.minutes))
 
 

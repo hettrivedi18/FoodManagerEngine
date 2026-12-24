@@ -27,7 +27,7 @@ python -m fme.set_password maria@pizzo.example       # set a manager's password;
 flask --app fme.web run -p 5001                      # v2 web app at http://127.0.0.1:5001
 python -m fme.scheduler                              # nightly retrain and 9 AM Morning Check; run one copy
 MCP_SHOP_SLUG=pizzo python server.py                 # lets get_morning_brief read that shop from pizzo.db
-alembic revision --autogenerate --rev-id 0008 -m "what changed"   # after editing fme/models.py; review the result
+alembic revision --autogenerate --rev-id 0009 -m "what changed"   # after editing fme/models.py; review the result
 
 pytest                                               # all tests
 pytest tests/test_costing.py::test_cost_table        # one test
@@ -81,7 +81,8 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 - **No hourly wage means salaried**, which only managers can be: no pay estimate, and only meal break and minor warnings.
 - **Pay estimates use today's wage**, also for past weeks. No wage history is kept outside the audit log.
 - **A shift with no person** is open, or "needs cover" when `called_out_id` is set.
-- **Change shifts only through `schedule.py`**: it notifies people, closes swaps and settles sick calls. Staff see published weeks only.
+- **Change shifts only through `schedule.py`**: it notifies people, closes swaps and pick-up requests, and settles sick calls. Staff see published weeks only.
+- **Open shifts:** staff ask with `ask_pickup()` and the manager approves. `check_cover()` decides who may take a shift, both when they ask and on approval; it blocks over 40 hours and minors' limits. A manager assigning someone by hand only gets warnings. `StaffProfile.jobs` is the main job plus "Also works". Never show staff who called out.
 - **Sick calls** take effect at once and can't be denied. Swaps need the coworker's yes, then the manager's.
 - **Portal views** use `@staff_view`, which passes the person's own profile. Check that a row belongs to that profile, because `forms.find` only checks the shop.
 - **Documents** are stored in the database, unencrypted, and always sent as downloads. Only the document and sales uploads may exceed the app's 64 KB form limit (`allow_uploads()` in `team.py`).
@@ -99,7 +100,7 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 - **Scheduler:** looks at every shop's own clock each minute and runs what's due and not saved yet.
 - **Public feed (`web/public.py`):** `/r/<slug>/deals.json` is open to anyone, so add nothing private. `deals-embed.js` runs on other people's sites: text only, never HTML.
 - **`get_morning_brief`** takes its shop from `MCP_SHOP_SLUG`, never from the caller, because the MCP server has no login.
-- **The seed** leaves Christmas open; only `--demo` closes it.
+- **The seed** leaves Christmas open; only `--demo` closes it. `--demo` also leaves out Dee's sick call, which happens live in the demo video.
 
 ### Forecast tab (Phase G)
 

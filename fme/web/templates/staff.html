@@ -11,7 +11,7 @@
     <ul class="rows">
       {% for person, profile in people %}
       <li><div><b>{{ person.name }}</b>{% if not person.active %} <span class="status miss">Deactivated</span>{% elif not profile %} <span class="status warn">Needs a job and wage</span>{% endif %}
-          <small>{% if profile %}{{ jobs[profile.job] }} · {% if profile.hourly_wage_cents is none %}Salaried{% else %}{{ profile.hourly_wage_cents | money }}/hour{% endif %}{% if profile.minor %} · Minor{% endif %}<br>{% endif %}{{ person.email }}</small></div>
+          <small>{% if profile %}{{ jobs[profile.job] }}{% for other in profile.also_jobs %}{{ ", also " if loop.first else ", " }}{{ jobs[other] }}{% endfor %} · {% if profile.hourly_wage_cents is none %}Salaried{% else %}{{ profile.hourly_wage_cents | money }}/hour{% endif %}{% if profile.minor %} · Minor{% endif %}<br>{% endif %}{{ person.email }}</small></div>
         <div class="buttons">
           {% if person.active and person.role == "staff" %}<form method="post" action="{{ url_for('pages.staff_link', user_id=person.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button class="act">{{ "Create password reset link" if person.password_hash else "Create invite link" }}<span class="visually-hidden"> for {{ person.name }}</span></button></form>{% endif %}

@@ -129,8 +129,8 @@ def staff_member(user_id):
 def save_staff_member(user_id):
     user = forms.find(User, user_id)
     wage = forms.cents("wage", "an hourly wage", required=False)
-    staff_rules.save_profile(g.db, user, current_user.id, request.form.get("job"), wage,
-                             "minor" in request.form, shop_today(g.db))
+    staff_rules.save_profile(g.db, user, current_user.id, request.form.get("job"),
+                             request.form.getlist("also_jobs"), wage, "minor" in request.form, shop_today(g.db))
     g.db.commit()
     flash(f"{user.name} saved.")
     rules, today = Rules(g.db), shop_today(g.db)
@@ -376,13 +376,21 @@ def sent_home(shift_id):
 
 # ---------- Requests ----------
 
+def pickup(ask):
+    """(their week with the shift, None), or (None, why they can't take it now)."""
+    try:
+        return shifts.check_cover(g.db, ask.shift, g.db.get(StaffProfile, ask.staff_profile_id)), None
+    except Problem as problem:
+        return None, str(problem)
+
+
 def requests_page(**_):
     waiting, with_coworker, answered = request_rules.for_manager(g.db)
     covers = {ask.id: shifts.covers(g.db, ask.shift)[:3] for ask, _ in waiting
               if ask.kind == "sick" and ask.shift and ask.shift.staff_profile_id is None}
     names = {profile.id: profile.user.name for profile in g.db.scalars(select(StaffProfile))}
     return render_template("requests.html", pending=waiting, with_coworker=with_coworker, answered=answered,
-                           covers=covers, names=names, summary=lambda ask: request_rules.summary(g.db, ask))
+                           covers=covers, pickups={ask.id: pickup(ask) for ask, _ in waiting if ask.kind == "pickup"}, names=names, summary=lambda ask: request_rules.summary(g.db, ask))
 
 
 @bp.get("/requests")

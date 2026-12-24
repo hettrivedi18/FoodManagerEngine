@@ -134,8 +134,9 @@ def test_the_demo_tells_the_same_story_on_any_day(engine, monkeypatch):
     assert all(brief == briefs[0] for brief in briefs)
     text = " ".join(f"{title} {rest}" for _, title, rest in briefs[0])
     for part in ("Bills home game vs. Dolphins", "dough balls tonight for Sunday.", "Mozzarella is short for Sunday.",
-                 '"Family night: 2 large cheese for $28" ends Sunday.', "Dee Carter called in sick."):
+                 '"Family night: 2 large cheese for $28" ends Sunday.'):
         assert part in text, part
+    assert "called in sick" not in text  # Dee does that live in the demo video
 
 
 def test_only_the_demo_stops_the_clock(engine, pizzo, monkeypatch):
