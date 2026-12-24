@@ -1,20 +1,16 @@
 # Food Manager Engine v2: Pizza Edition
 
-## Next session (paused Dec 23, 2026, on branch `v2-h-demo`)
+## Next session (Dec 24, 2026, branch `v2-i-live`): GitHub and a public demo
 
-**Done in Phase H**
-- Open-shift pick-up with "Also works" jobs, and its tests.
-- `demo/script.md`: the 12 narration lines. Line 7 says "123 large dough balls, and forty medium", to match the app.
-- `demo/record.py`: records the video with synced AI narration, captions and optional music. A first 84-second video is built at `demo/pizzo-demo.mp4`. It isn't in git, and it still shows the old demo banner.
-- Test shop with outside data, five pie sizes, and clearer forecast dates.
-- Forecast model selection: one method per shop, picked by rolling 28-day backtests from the weekday average, linear and boosting, each per pie or top-down. All 454 tests pass.
+**Built, not pushed or deployed yet**
+- README with screenshots and the accuracy table, GitHub Actions with a badge, and v1's text in `docs/v1.md`.
+- Public demo for Render's free plan (`render.yaml`, `fme/web/demo.py`): a "Try the demo" button and a private copy of the shop for each visitor.
+- "The app's pick at the time" next to the hindsight scores on the Forecast tab.
 
 **Left to do**
-- **Video:** watch it and listen to the voice, then approve it or change `demo/script.md` and re-record. Decide whether to commit the file (9.6 MB) or host it elsewhere.
-- **Narration to check:** line 3 ("built for chains"), since 7shifts and Toast also sell to small shops; line 5 ("AI kitchen manager"), since Sous is fixed rules and the page says "Ask Sous: coming soon".
-- **README:** see Phase H, part 3. Replace its per-pie MAE table with the one below, for both shops, and say both datasets are synthetic.
-- **`DECISIONS.md`:** see part 4. Line 12 of the narration ("Every decision written down") depends on it.
-- **GitHub Actions:** see part 5.
+- Push, check that GitHub Actions passes, and merge to `main`. The README and badge show on GitHub's front page only after that.
+- Deploy on Render, then check `TRUSTED_PROXIES` on the live site (see `render.yaml`) and add the address to the README.
+- **`DECISIONS.md`:** see Phase H, part 4.
 
 **Forecast work to do (planned, not built)**
 - **Precompute:** make the forecasts in the nightly refresh and cache them, so the Forecast page loads instantly. Today the first page after a start takes about 10 seconds with 91 pies.
@@ -34,7 +30,7 @@ Pizzo: 3 periods, Aug 28 to Nov 19, about 118 pies a day. Test shop: 4 periods, 
 - Nothing on the current Mac: ffmpeg, Playwright with its browser, Piper and the voice are installed.
 - On another computer: `brew install ffmpeg`, `pip install -r requirements.txt -r demo/requirements.txt`, then `playwright install chromium`. The voice downloads on the first recording.
 - Optional: a music file you have the rights to use, saved as `demo/music.mp3`.
-- `pizzo.db` is up to date (migration 0010) and also holds Pizzo Test Kitchen. Set its password with `python -m fme.set_password manager@test-kitchen.example`.
+- `pizzo.db` is up to date (migration 0011) and also holds Pizzo Test Kitchen. Set its password with `python -m fme.set_password manager@test-kitchen.example`.
 
 ---
 
@@ -286,7 +282,7 @@ There is no separate tester phase. The AI tester agent is a future project (see 
 - Approving it assigns the shift, settles the sick call and closes other requests for that shift.
 - Staff never see who called out or why.
 
-**2. Automated demo video** (`demo/record.py`, Playwright, on data from `python -m fme.seed --demo`)
+**2. Automated demo video** (moved to "Later"; `demo/record.py`, Playwright, on data from `python -m fme.seed --demo`)
 - **Opening:** the nightly dough bet, over the Pizzo badge, login and Today.
 - **Maria's morning:** login (Sous animation), Morning Brief, dough plan with the Bills game, cheese check (*"+18 lb over recipe, about $47"*).
 - **Deal launch:** *"2 large pepperoni for $30"*: profit check, go live, and it appears through the embed.
@@ -347,6 +343,8 @@ Goal: everything Kronos-style tools make slow becomes instant.
 ---
 
 ## Later (not v2)
+**Demo video:** `demo/record.py` and the 13-line script are ready, and the old 84-second video is `demo/pizzo-demo-old.mp4` (not in git). Still to do: check line 3 ("built for chains"; 7shifts and Toast also sell to small shops), then record, watch and approve it.
+
 AI tester agent, other restaurant types, real payroll, POS integrations (Toast, Square, Slice), weather input, SMS, multiple locations, dark mode, React.
 
 ---

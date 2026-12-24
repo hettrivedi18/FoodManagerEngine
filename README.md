@@ -1,98 +1,109 @@
 # Food Manager Engine
 
-An AI-powered restaurant operations MCP (Model Context Protocol) server that exposes ML-driven inventory management tools — demand forecasting, waste-risk detection, and purchase recommendations — consumable by Claude or any MCP-compatible client.
+[![tests](https://github.com/hettrivedi18/FoodManagerEngine/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/hettrivedi18/FoodManagerEngine/actions/workflows/tests.yml)
 
-This is the V1 foundation of a longer-term project: **MISE — Restaurant Intelligence Engine**, a broader ML-powered platform planned to eventually incorporate weather, holidays, events, and staffing data alongside historical sales.
+A web app that helps an independent pizza shop decide what to make, order and staff each day. Every night a shop has to guess how much dough to make for a day that hasn't happened yet. This app makes that guess from past sales, game days, holidays and deals, and shows its reasons.
+
+It's built around Pizzo, a made-up pizza shop in Buffalo, NY.
+
+![The Today page: a morning brief with what's short, what to order and who to schedule, next to yesterday's goals](docs/images/today.png)
 
 ## What it does
 
-Food Manager Engine exposes five tools over the Model Context Protocol:
+- **Morning Brief:** what's running short, dough about to expire, busy days ahead, and requests waiting for an answer.
+- **Forecast:** pies, sales and a likely range for any day up to 14 days ahead, with what to make, order and staff. Past sales can be uploaded as a CSV file.
+- **Dough, inventory and orders:** a nightly dough plan, stock from counts and recipes, and orders the manager approves. The app never orders by itself.
+- **Recipes and costs:** the exact cost of every pie, updated from supplier bills.
+- **Staff:** schedules with warnings about New York labor rules, sick calls, shift swaps and open shifts. Staff have their own pages, made for phones.
+- **Deals:** a profit check before a deal goes live, and a feed for the shop's own website.
 
-| Tool | Description |
+| The week ahead | A staff member's phone |
 |---|---|
-| `get_inventory()` | Returns current stock levels for all inventory items (name, quantity, unit, expiry date). |
-| `check_waste_risk()` | Identifies inventory items likely to expire within the next 3 days. |
-| `predict_demand(date)` | Predicts expected demand per item for a given date, using a linear regression model trained per item on historical sales data. |
-| `get_morning_brief()` | Returns v2's latest saved Morning Brief for the shop named in `MCP_SHOP_SLUG`. Read-only. |
-| `recommend_order(date)` | Combines predicted demand, current stock, and waste risk to recommend purchase quantities per item. |
+| ![The Forecast page: expected pies and sales for the next 7 days, with home games and holidays marked](docs/images/forecast-week.png) | <img src="docs/images/staff-phone.png" alt="My shifts on a phone: this week's shifts and open shifts" width="260"> |
 
-Any MCP client (Claude Desktop, a custom agent, etc.) can connect to this server, discover these tools automatically, and call them based on natural-language requests — e.g. "what should I order this week?" → Claude calls `recommend_order`.
+## How good is the forecast?
+
+The app compares a plain weekday average, a linear model and gradient boosting on the shop's own past sales, and uses the one that would have missed by the least. It checks again every night.
+
+Average miss in pies a day. Lower is better, and **per size** matters most, because dough is made by size.
+
+| | Pizzo: per pie | per size | whole shop | Test shop: per pie | per size | whole shop |
+|---|---|---|---|---|---|---|
+| **The app's pick at the time** | 2.17 | **3.55** | 5.76 | 0.97 | **4.52** | 15.09 |
+| Weekday average | 2.35 | 4.00 | 6.59 | 0.97 | 4.48 | 15.08 |
+| Linear | 6.34 | 12.39 | 24.41 | 0.97 | 4.92 | 18.75 |
+| Gradient boosting | 2.06 | 3.21 | 5.05 | 0.97 | 4.48 | 15.11 |
+
+- **Both datasets are synthetic.** Pizzo's sales come from this project's own generator, which uses weekdays, events and deals, the same things boosting looks at. A real shop would see bigger misses. The test shop uses outside data: the `pizzaplace` dataset from [great_tables](https://github.com/posit-dev/great-tables), whose makers also call it synthetic, moved forward 11 years.
+- **On the outside data it's a tie.** Boosting is no better than the weekday average (4.48 each), and the app's pick is slightly worse (4.52). There the simple average is all you need.
+- **"The app's pick at the time"** is the fair number: what the app would really have used, chosen before each period. The other rows are hindsight, one method for every period.
+- Every row covers the same pies and days, in periods of 28 days, each forecast only from the sales before it. Pizzo: 3 periods, Aug 28 to Nov 19, about 118 pies a day. Test shop: 4 periods, Sep 2 to Dec 22, about 141 pies a day.
+
+![The same table in the app, with hindsight scores and the app's real picks apart](docs/images/forecast-accuracy.png)
+
+## Try it on your computer
+
+You need Python 3.14.
+
+```bash
+git clone https://github.com/hettrivedi18/FoodManagerEngine.git
+cd FoodManagerEngine
+python3 -m venv venv && source venv/bin/activate     # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+
+python -m scripts.build_demo                         # makes the demo shop in public-demo/
+```
+
+Then start the public demo. On macOS and Linux:
+
+```bash
+export SECRET_KEY=$(python -c "import secrets; print(secrets.token_hex(32))")
+BASE_URL=http://127.0.0.1:5002 PUBLIC_DEMO=true COOKIE_SECURE=false flask --app fme.web run -p 5002
+```
+
+Open http://127.0.0.1:5002 and choose **Try the demo**. Every visitor gets their own copy of the shop, which is deleted after an hour without use.
+
+To run it as a normal shop, with logins, staff accounts and data that stays:
+
+```bash
+cp .env.example .env                                 # fill in SECRET_KEY, and set COOKIE_SECURE=false for local http
+alembic upgrade head
+python -m fme.seed --demo                            # the demo shop, with its clock fixed at Nov 20, 2026
+python -m fme.set_password maria@pizzo.example
+flask --app fme.web run -p 5001                      # http://127.0.0.1:5001
+```
+
+## Tests
+
+```bash
+pytest
+```
+
+More than 500 tests cover the money and dough math, forecasts, labor rules, logins and permissions, keeping shops apart, and the public demo. GitHub Actions runs them on every push and pull request. It also builds the public demo, sends 40 visitors through it and checks its memory use.
+
+## The public demo
+
+`render.yaml` sets it up on [Render](https://render.com)'s free plan. It's meant to be safe to leave open to anyone:
+
+- Visitors sign in with a button. No account in the demo has a password.
+- Password changes, resets, invites, staff access, document uploads and all email are turned off on the server, not just hidden.
+- The server refuses to start in demo mode with any database but a demo shop's.
+- Everything resets when the server restarts. The free plan also sleeps after 15 minutes, so the first visit can take a minute or more.
 
 ## Tech stack
 
-- **Python** — core language
-- **FastMCP** — MCP server framework, handles protocol/tool registration
-- **SQLite** — lightweight database for inventory and sales history
-- **scikit-learn** — linear regression for demand forecasting
-- **pandas / numpy** — data handling (used indirectly via scikit-learn)
+- **Python 3.14** and **Flask**, with server-rendered pages and very little JavaScript
+- **SQLAlchemy**, **Alembic** and **SQLite**
+- **scikit-learn** for the forecast models
+- **Argon2** password hashing, CSRF protection and rate limits (Flask-Login, Flask-WTF, Flask-Limiter)
+- **pytest** and **GitHub Actions**; **gunicorn** on **Render**
+- **FastMCP** for the MCP server below
 
-## Architecture & design reasoning
+## The MCP server
 
-- **One regression model per item, not one shared model.** Different items (e.g. Chicken vs Rice) have different demand patterns; a single shared model risks averaging across products instead of learning item-specific behavior.
-- **`is_weekend` (binary) as the feature, not raw day-of-week.** Early testing showed that with a step-function demand pattern (flat weekdays, boosted weekends), a binary weekend flag fits the data more accurately than a continuous day-of-week feature, which forces an unrealistic smooth trend across all 7 days. This was verified empirically by comparing predictions against known historical averages.
-- **ISO date format (`YYYY-MM-DD`) used throughout.** This format sorts correctly under plain string comparison (`<=`, `>=`), so date-range queries in SQL don't require special date parsing.
-- **Parameterized SQL queries everywhere.** All queries use `?` placeholders rather than string interpolation, to prevent SQL injection — especially relevant here since MCP tool arguments are effectively untrusted external input, similar to a public API endpoint.
-- **`recommend_order` treats waste-risk as informational, not a math adjustment.** Underordering (stockout) is treated as a worse failure mode for a restaurant than slight overstock, so waste-risk items are still ordered based on full predicted demand, with waste-risk surfaced as a separate flag for the manager to act on manually. This is a deliberate V1 simplification pending real manager feedback (see Future Work).
+Version 1 was a [Model Context Protocol](https://modelcontextprotocol.io) server, so an AI assistant can ask about stock, waste risk and orders. It still works, and can read a shop's Morning Brief. It isn't part of the public demo. See [docs/v1.md](docs/v1.md) for how it works and why.
 
-## v2: Pizzo's forecast
+## More
 
-v2 (`fme/`) forecasts each pie by item and size. Two models are trained on everything but the last 4 weeks, then scored on those 4 weeks. The one with the lower mean absolute error (MAE) is used, and the comparison runs again every night.
-
-MAE in pies per day on the demo shop (`python -m fme.seed --demo`, tested on Oct 23 to Nov 19, 2026):
-
-| Pie | Linear (v1's weekday/weekend model) | Gradient boosting | Used |
-|---|---|---|---|
-| Large cheese | 7.07 | **2.47** | Boosting |
-| Large pepperoni | 10.65 | **3.56** | Boosting |
-| Medium cheese | 3.21 | **0.86** | Boosting |
-| Medium pepperoni | 3.76 | **1.44** | Boosting |
-
-The demo's sales are generated from weekday, event and deal effects plus noise, which are the inputs boosting gets. Real shops will see larger errors. With under 6 weeks of sales, the forecast is the average for that weekday.
-
-The **Forecast** tab (managers only) shows any day up to 14 days ahead, and the next 7 days: pies, sales, a likely range, the reasons, and what to make, order and staff. It also shows how accurate the last 7 days were. Past sales can be uploaded there as a CSV with the columns `date,item,size,quantity`; uploading the same days again updates them.
-
-## Why MCP instead of a traditional REST API?
-
-A standard REST API requires the client to have **hardcoded knowledge** of every endpoint — a developer has to read documentation, know exactly which URL does what, and write specific code to call it. The client and server are tightly coupled to a fixed, pre-agreed contract.
-
-MCP inverts this. Instead of exposing fixed endpoints, the server exposes a set of **self-describing tools** — each with a name, a natural-language description, and a typed schema — that an AI agent can discover and reason about at runtime. The agent decides *which* tool to call and *how* to call it, based on a user's natural-language intent, without the developer writing any glue code to map "user requests" to "specific endpoints."
-
-Concretely, for this project: a restaurant manager can ask Claude *"what should I order this week?"* — Claude reads the available tool descriptions, recognizes `recommend_order` is relevant, calls it with the right arguments, and turns the structured JSON response into a plain-language answer. With a REST API, this same interaction would require a separate NLU/intent-routing layer built specifically to map phrases to endpoints — MCP gets this "for free," because the AI model itself handles that reasoning step.
-
-This matters most in domains like restaurant operations, where the end user (a manager, not a developer) shouldn't need to learn an API or a specific UI — they should be able to just *ask*, in whatever words come naturally, and have the right tool get called.
-
-## Business & growth potential
-
-This MCP-first architecture is designed to scale in a few concrete directions:
-
-- **New data sources plug in as new tools, not new UI screens.** Adding weather data, local event calendars, or holiday effects (planned for MISE) means adding new tools or enriching existing ones — any MCP client automatically gains access to the new capability without a redesign.
-- **Multi-restaurant / multi-tenant scaling.** The same tool interface (`get_inventory`, `predict_demand`, etc.) could be parameterized by restaurant/location ID, letting a single MCP server support a chain rather than one location — the tool contract doesn't need to change, just the underlying data scope.
-- **Any MCP-compatible client benefits, not just one app.** Because tools are exposed via a standard protocol rather than a bespoke API, any current or future MCP client (Claude Desktop, custom internal tools, third-party agents) can integrate with zero additional backend work — the investment in building good tools compounds across every future client, rather than being locked to one frontend.
-- **Staffing, procurement, and supplier integrations** are natural next tools to add (e.g. `recommend_staffing_levels`, `check_supplier_pricing`) — each one is additive, not a rearchitecture, because the MCP tool model is built for incremental capability growth.
-- **Long-term vision (MISE):** this V1 backend is the technical seed for a broader Restaurant Intelligence Engine — incorporating weather, holidays, events, and richer operational data into the same tool-based architecture, so growth is a matter of adding smarter tools on a proven foundation, not rebuilding from scratch.
-
-## Known limitations (honest V1 scope)
-
-- **Synthetic training data.** Sales history is randomly generated per item (14 days, weekday/weekend pattern), not real restaurant data. This was a deliberate choice to have full control over a known, verifiable pattern for validating the model — but predictions are only as good as this synthetic pattern, not real-world demand signals like weather, holidays, or local events.
-- **Small training set.** 14 data points per item is enough to prove the mechanism works, but far below what a production forecasting model would need for robustness.
-- **No model persistence.** Every call to `predict_demand()` retrains a fresh model from scratch. Fine for this dataset size, but wasteful at scale.
-- **Flat waste-risk threshold.** A single fixed 3-day window, rather than tiered urgency buckets (24hr/weekly/monthly), which would better reflect real restaurant purchasing cycles.
-- **No frontend yet.** Pure backend MCP server — a frontend is planned as the next phase, not part of V1.
-
-## Setup
-
-```powershell
-git clone https://github.com/hettrivedi18/FoodManagerEngine.git
-cd FoodManagerEngine
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python database.py      # initializes and seeds the SQLite database
-python server.py        # starts the MCP server (stdio transport)
-```
-
-To test the tools directly without a full MCP client setup, see `test_client.py`.
-
-## Roadmap
-
-See [`FUTURE_WORK.md`](./FUTURE_WORK.md) for planned V1.1+/V2 improvements, including tiered waste-risk logic, model persistence, order-cycle-aware recommendations, and the long-term vision of evolving this into **MISE — Restaurant Intelligence Engine**.
+- [V2_PLAN.md](V2_PLAN.md): what's built and what's next
+- [CLAUDE.md](CLAUDE.md): how the code is organized
