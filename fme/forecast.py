@@ -365,15 +365,32 @@ def worth_testing(periods):
     return [choice for choice in CHOICES if not choice.top_down or any(past.shares for past, _ in periods)]
 
 
+def score(history, periods, choices):
+    """(per pie, per size, whole shop) average misses, with one choice for each period, or None without sales.
+
+    Every score covers the same pies and days, whatever the choices, so scores can be compared.
+    """
+    parts = [misses(history, past, days, choice) for (past, days), choice in zip(periods, choices, strict=True)]
+    kinds = [sum(kind, []) for kind in zip(*parts)]
+    return tuple(_average(kind) for kind in kinds) if kinds and kinds[0] else None
+
+
 def backtest(history):
     """A Backtest for every choice, or [] with too few sales to test."""
-    periods, found = periods_to_test(history), []
-    for choice in worth_testing(periods):
-        parts = [misses(history, past, days, choice) for past, days in periods]
-        pies, sizes, shop = (sum(kind, []) for kind in zip(*parts)) if parts else ([], [], [])
-        if pies:
-            found.append(Backtest(choice, _average(pies), _average(sizes), _average(shop), len(periods)))
-    return found
+    periods = periods_to_test(history)
+    return [Backtest(choice, *found, len(periods)) for choice in worth_testing(periods)
+            if (found := score(history, periods, [choice] * len(periods)))]
+
+
+def picks(periods):
+    """What the shop would really have used in each period, chosen on its first morning."""
+    return [Choice("weekday") if past.weeks < LEARNING_WEEKS else past.choice for past, _ in periods]
+
+
+def pick_scores(history):
+    """score() of those picks. The other rows know which method did best; this one couldn't."""
+    periods = periods_to_test(history)
+    return score(history, periods, picks(periods))
 
 
 def best(tests):
@@ -471,12 +488,15 @@ def retrain(session, today):
     for run in session.scalars(select(ForecastBacktest).where(ForecastBacktest.trained_on == today)):
         session.delete(run)
     session.flush()
+    pick = pick_scores(history) if tests else None
     for test in tests or [Backtest(history.choice, None, None, None, 0)]:  # still learning: nothing to test yet
+        used, scores = test.choice == history.choice, {
+            "item_mae": test.item_mae, "size_mae": test.size_mae, "shop_mae": test.shop_mae}
+        if used and pick:
+            scores |= dict(zip(("pick_item_mae", "pick_size_mae", "pick_shop_mae"), pick))
         session.add(ForecastBacktest(
-            trained_on=today, method=test.choice.method, top_down=test.choice.top_down, periods=test.periods,
-            used=test.choice == history.choice,
-            **{name: None if (mae := getattr(test, name)) is None else round_half_up(mae, 3)
-               for name in ("item_mae", "size_mae", "shop_mae")}))
+            trained_on=today, method=test.choice.method, top_down=test.choice.top_down, periods=test.periods, used=used,
+            **{name: None if mae is None else round_half_up(mae, 3) for name, mae in scores.items()}))
     session.flush()
 
 

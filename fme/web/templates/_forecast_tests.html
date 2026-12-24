@@ -1,6 +1,11 @@
 {# How far off each way to forecast was. Needs `tests` and `label`. #}
-{% if tests %}<section class="panel" aria-labelledby="tests-h">
+{% if tests %}{% set pick = tests | selectattr("used") | first %}<section class="panel" aria-labelledby="tests-h">
   <div class="head"><div><h2 id="tests-h">How good is the forecast?</h2><p class="sub">Pies a day each method was off by, over {% if tests[0].periods == 1 %}the last 28 days{% else %}{{ tests[0].periods }} periods of 28 days{% endif %}, forecast only from the sales before. Checked {{ tests[0].trained_on | day }}. The lowest per size is used, because dough is made by size.</p></div></div>
-  <div class="scroll"><table class="data"><tr><th scope="col">Method</th><th scope="col">Per pie</th><th scope="col">Per size</th><th scope="col">Whole shop</th></tr>
-    {% for test in tests %}<tr{% if test.used %} class="sum"{% endif %}><th scope="row">{{ label(test) }}{% if test.used %} <span class="status hit">✓ Used</span>{% endif %}</th><td>{{ test.item_mae | number2 }}</td><td>{{ test.size_mae | number2 }}</td><td>{{ test.shop_mae | number2 }}</td></tr>{% endfor %}</table></div>
+  <div class="scroll"><table class="data">
+    <thead><tr><th scope="col">Method</th><th scope="col">Per pie</th><th scope="col">Per size</th><th scope="col">Whole shop</th></tr></thead>
+    <tbody><tr class="group"><th scope="rowgroup" colspan="4">In hindsight: one method for every period</th></tr>
+    {% for test in tests %}<tr{% if test.used %} class="sum"{% endif %}><th scope="row">{{ label(test) }}{% if test.used %} <span class="status hit">✓ Used now</span>{% endif %}</th><td>{{ test.item_mae | number2 }}</td><td>{{ test.size_mae | number2 }}</td><td>{{ test.shop_mae | number2 }}</td></tr>{% endfor %}</tbody>
+    {% if pick and pick.pick_size_mae is not none %}<tbody class="pick"><tr class="group"><th scope="rowgroup" colspan="4">For real: chosen before each period, without knowing how it would go</th></tr>
+    <tr class="sum"><th scope="row">The app's pick at the time</th><td>{{ pick.pick_item_mae | number2 }}</td><td>{{ pick.pick_size_mae | number2 }}</td><td>{{ pick.pick_shop_mae | number2 }}</td></tr></tbody>{% endif %}
+  </table></div>
 </section>{% endif %}

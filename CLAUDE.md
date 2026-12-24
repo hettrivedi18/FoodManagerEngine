@@ -27,7 +27,7 @@ python -m fme.set_password maria@pizzo.example       # set a manager's password;
 flask --app fme.web run -p 5001                      # v2 web app at http://127.0.0.1:5001
 python -m fme.scheduler                              # nightly retrain and 9 AM Morning Check; run one copy
 MCP_SHOP_SLUG=pizzo python server.py                 # lets get_morning_brief read that shop from pizzo.db
-alembic revision --autogenerate --rev-id 0011 -m "what changed"   # after editing fme/models.py; review the result
+alembic revision --autogenerate --rev-id 0012 -m "what changed"   # after editing fme/models.py; review the result
 
 python scripts/make_pizzaplace_csv.py                # outside sales for the test shop; needs demo/requirements.txt
 python -m scripts.make_test_kitchen                  # create Pizzo Test Kitchen; --reset replaces only its data
@@ -100,6 +100,7 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 
 - **Forecast (`forecast.py`):** per menu item. Under 6 weeks it averages ordinary same weekdays. After that the shop uses one `Choice` for all its pies: `weekday`, `linear` (v1's weekend model) or `boosting`, each per pie or top-down. The chosen model is refitted when needed and cached, so new sales, events and deals count at once.
 - **Choosing:** `backtest()` tests every choice on up to four 28-day periods, each forecast only from the 6+ weeks before it. The lowest miss per *size* wins, because dough is made by size; a tie goes to the simpler one. `retrain()` saves all of them nightly in `forecast_backtests`. `forecast_runs` is the old per-pie record and isn't used.
+- **Two kinds of score:** the method rows are hindsight, and "The app's pick at the time" (`pick_scores()`) is what the shop would really have used. Quote the pick, never the best row. `score()` covers the same pies and days for all of them.
 - **Top-down** gives pies selling under 5 a day (`LOW_VOLUME`) their share of the shop's total. The total leaves deals out, and pies in a deal keep their own forecast.
 - **Use `history.expect()`**, not `ItemHistory.expect()`, which skips top-down. `history.before(day)` is the same history as it stood that morning.
 - **Events (`events.py`):** NY holidays come from the `holidays` library and aren't stored. An event changes the forecast only if the pie's history has one of the same `group`; otherwise it's listed in `not_counted`. All home games are one group.
@@ -134,6 +135,8 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 
 - **`script.md`** holds the narration, which is also the captions. Its numbered lines go with the steps in `SCENES` in `record.py`, in order.
 - **`record.py`** films the scenes at the same time, each on its own copy of the demo shop. `look()` stops the recording if the page doesn't show the numbers the narration says, so a seed or forecast change can mean editing the script.
+- **`HIDE_DEMO_BANNER=true`** hides the demo banner. Only `record.py` may set it, because it puts "Demo data" in the caption strip instead.
+- **`{pick}` and `{weekday}`** in the script are filled in from the accuracy table, so don't type those numbers.
 - **Captions are pictures** because Homebrew's ffmpeg can't draw text.
 
 ### v2 web app: `fme/web/`

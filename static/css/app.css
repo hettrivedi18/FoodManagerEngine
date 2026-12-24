@@ -106,6 +106,7 @@ legend{font:800 17px var(--head);padding:0;margin-bottom:0}
 .data tr:first-child th{border-top:0;color:var(--stone);font-size:14px;white-space:nowrap}
 .data td{white-space:nowrap}
 .data small{display:block;color:var(--stone);font-weight:400}
+.data .group th{padding-top:14px;font-size:14px;font-weight:400;color:var(--stone);white-space:normal}
 .total{border-top:1px solid var(--line);padding-top:12px}
 .steps{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;padding:0}
 .steps li{padding:2px 10px;border-radius:99px;border:1px solid var(--line);color:var(--stone);font-size:13px;font-weight:700}

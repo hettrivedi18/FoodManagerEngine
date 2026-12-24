@@ -9,17 +9,16 @@ import argparse
 from collections import Counter
 
 from fme.db import make_engine, shop_session
-from fme.forecast import History, misses, periods_to_test, worth_testing
+from fme.forecast import History, periods_to_test, picks, score, worth_testing
 from fme.shop import find_shop, show_day, shop_today
 
 
 def scores(history):
     """([(label, per pie, per size, whole shop)], the periods, what the app picked in each)."""
     periods, rows = periods_to_test(history), []
-    picked = [past.choice for past, _ in periods]
-    for label, choices in [("The app's pick", picked)] + [(choice.label, [choice] * len(periods)) for choice in worth_testing(periods)]:
-        parts = [misses(history, past, days, choice) for (past, days), choice in zip(periods, choices)]
-        rows.append((label, *(sum(kind) / len(kind) for kind in (sum(part, []) for part in zip(*parts)))))
+    picked = picks(periods)
+    for label, choices in [("The app's pick at the time", picked)] + [(choice.label, [choice] * len(periods)) for choice in worth_testing(periods)]:
+        rows.append((label, *score(history, periods, choices)))
     return rows, periods, picked
 
 

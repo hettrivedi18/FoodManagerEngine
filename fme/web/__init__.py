@@ -27,6 +27,11 @@ ENV_FILE = ROOT / ".env"
 SESSION_HOURS = 8
 
 
+def hide_demo_banner():
+    """For demo/record.py, which adds its own "Demo data" caption. Read from the environment only, never from .env."""
+    return os.environ.get("HIDE_DEMO_BANNER", "").lower() == "true"
+
+
 def load_config():
     env = {**dotenv_values(ENV_FILE), **os.environ}
 
@@ -51,6 +56,7 @@ def load_config():
         "SESSION_REFRESH_EACH_REQUEST": False,
         "WTF_CSRF_TIME_LIMIT": None,  # valid as long as the session
         "MAX_CONTENT_LENGTH": 64 * 1024,
+        "HIDE_DEMO_BANNER": hide_demo_banner(),
     }
     if len(config["SECRET_KEY"]) < 32:
         raise RuntimeError("SECRET_KEY is too short. Use at least 32 random characters.")
@@ -70,6 +76,9 @@ def create_app():
     app = Flask(__name__, static_folder=ROOT / "static", static_url_path="/static")
     auth.public(app.view_functions["static"])
     app.config.update(load_config())
+    if app.config["HIDE_DEMO_BANNER"]:
+        app.logger.warning("HIDE_DEMO_BANNER is on, so pages don't say they show demo data. "
+                           "It is for recording the demo video only. Turn it off for anything else.")
     app.extensions["engine"] = make_engine()
     # Counts are kept in memory, so limits only hold with one server process.
     app.extensions["rate_limiter"] = Limiter(get_remote_address, app=app, storage_uri="memory://")
@@ -85,7 +94,8 @@ def create_app():
     def add_navigation():
         if not current_user.is_authenticated:
             return {}
-        return {**nav_for(current_user.role), "waiting": team.badges(), "demo_day": demo_day(g.db)}
+        return {**nav_for(current_user.role), "waiting": team.badges(),
+                "demo_day": None if app.config["HIDE_DEMO_BANNER"] else demo_day(g.db)}
 
     @app.errorhandler(HTTPException)
     def show_error(error):

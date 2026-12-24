@@ -8,6 +8,10 @@ If demo/music.mp3 exists, it plays under the narration, 10 dB quieter.
 
 It uses its own demo databases and web servers, so pizzo.db is never touched. Each step stays on screen
 as long as its narration plus a short pause. The scenes are recorded at the same time.
+
+HIDE_DEMO_BANNER=true hides the app's "Demo mode" banner. This file sets it, only for its own temporary
+servers, and puts "Demo data" on every picture instead. Never set it anywhere else: the app would show demo
+data without saying so. It's off by default, isn't read from .env, and logs a warning when it's on.
 """
 import argparse
 import base64
@@ -32,7 +36,10 @@ from html import escape
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from playwright.sync_api import expect, sync_playwright
+try:
+    from playwright.sync_api import expect, sync_playwright
+except ImportError:  # the tests import this file without it
+    expect = sync_playwright = None
 from sqlalchemy import delete, select
 
 HERE = Path(__file__).resolve().parent
@@ -40,9 +47,11 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 
 from fme.db import make_engine, shop_session  # noqa: E402
+from fme.forecast import latest_tests  # noqa: E402
 from fme.models import Base, DailySale, MenuItem, User  # noqa: E402
 from fme.security import set_password  # noqa: E402
 from fme.seed import DEMO_NOW, seed  # noqa: E402
+from fme.web.forms import show_number2  # noqa: E402
 
 BUILD, VOICES, VIDEO = HERE / "build", HERE / "voices", HERE / "pizzo-demo.mp4"
 MUSIC = HERE / "music.mp3"            # optional
@@ -50,8 +59,10 @@ VOICE_LOUDNESS, MUSIC_LOUDNESS = -16, -26   # LUFS: the music is 10 dB quieter
 VOICE = "en_US-ljspeech-medium"     # trained on public domain recordings
 MAX_SECONDS = 120
 LEAD, PAUSE = 0.25, 0.6             # quiet before and after each line, in seconds
+DEMO_NOTE = "Demo data"             # on every picture, because the app's own banner is hidden
 PASSWORD = "sample-shop-password"   # only for the temporary databases
-SOUNDS = [(r"\bSous\b", "Soo"), (r"\$(\d+)", r"\1 dollars"), (r"%", " percent")]  # how the voice should say it
+SOUNDS = [(r"\bSous\b", "Soo"), (r"\$(\d+)", r"\1 dollars"), (r"%", " percent"),
+          (r"\b(\d+)\.00\b", r"\1")]  # how the voice should say it
 
 WIDTH, HEIGHT, STRIP, FPS = 1920, 1080, 120, 30     # the caption strip is below the app, never over it
 WIDE = {"window": (1280, 640), "scale": 1.5, "at": (0, 0), "size": (1920, 960)}
@@ -92,12 +103,13 @@ def run(*command):
 
 # ---------- Script and voice ----------
 
-def read_script():
+def read_script(numbers):
+    """{step: its line}, with {pick} and {weekday} filled in from `numbers`."""
     lines = re.findall(r"^\d+\. (.+)$", (HERE / "script.md").read_text(), re.M)
     names = [*(name for scene in SCENES.values() for name in scene.steps), "closing"]
     if len(lines) != len(names):
         raise SystemExit(f"script.md needs {len(names)} numbered lines, for: {', '.join(names)}")
-    return dict(zip(names, lines))
+    return {name: line.format(**numbers) for name, line in zip(names, lines)}
 
 
 def spoken(text):
@@ -149,8 +161,16 @@ def record_voice(lines):
 
 # ---------- The app ----------
 
+def accuracy_numbers(session):
+    """The two numbers the narration quotes, as the app's accuracy table shows them."""
+    tests = latest_tests(session)
+    [used] = [test for test in tests if test.used]
+    [weekday] = [test for test in tests if test.method == "weekday" and not test.top_down]
+    return {"pick": show_number2(used.pick_size_mae), "weekday": show_number2(weekday.size_mae)}
+
+
 def make_shop(path):
-    """The demo shop, with passwords, and the sales file for the upload scene."""
+    """The demo shop, with passwords, and the sales file for the upload scene. Returns (its id, its accuracy)."""
     engine = make_engine(f"sqlite:///{path}")
     Base.metadata.create_all(engine)
     shop = seed(engine, demo=True)
@@ -160,11 +180,12 @@ def make_shop(path):
         sales = session.execute(select(DailySale.sold_on, MenuItem.name, DailySale.quantity).join(
             MenuItem, MenuItem.id == DailySale.menu_item_id).where(
             DailySale.sold_on > DEMO_NOW.date() - timedelta(days=121)).order_by(DailySale.sold_on, MenuItem.id)).all()
+        numbers = accuracy_numbers(session)
         session.commit()
     rows = [f"{day},{name.split()[1]},{name.split()[0]},{quantity}" for day, name, quantity in sales]
     (BUILD / "pizzo-sales.csv").write_text("\n".join(["date,item,size,quantity", *rows]) + "\n")
     engine.dispose()
-    return shop
+    return shop, numbers
 
 
 def forget_old_sales(path, shop):
@@ -183,12 +204,16 @@ def free_port():
         return sock.getsockname()[1]
 
 
+def app_settings(database, url):
+    return {"PIZZO_DB_URL": f"sqlite:///{database}", "SECRET_KEY": secrets.token_hex(32), "COOKIE_SECURE": "false",
+            "BASE_URL": url, "MAIL_BACKEND": "outbox", "HIDE_DEMO_BANNER": "true"}
+
+
 @contextmanager
 def web_app(database, log):
     port = free_port()
     url = f"http://127.0.0.1:{port}"
-    env = {**os.environ, "PIZZO_DB_URL": f"sqlite:///{database}", "SECRET_KEY": secrets.token_hex(32),
-           "COOKIE_SECURE": "false", "BASE_URL": url, "MAIL_BACKEND": "outbox"}
+    env = {**os.environ, **app_settings(database, url)}
     with open(log, "w") as out:
         server = subprocess.Popen([sys.executable, "-m", "flask", "--app", "fme.web", "run", "-p", str(port)],
                                   cwd=ROOT, env=env, stdout=out, stderr=out)
@@ -301,6 +326,10 @@ class Screen:
         self.page.mouse.down()
         self.rest(0.12)
         self.page.mouse.up()
+
+    def point(self, target):
+        box = target.bounding_box()
+        self.page.mouse.move(box["x"] + box["width"] * 0.7, box["y"] + box["height"] / 2, steps=25)
 
     def type(self, target, text, delay=55):
         self.click(target)
@@ -461,6 +490,13 @@ def forecast(stage):
         page.wait_for_url("**/forecast/week")
         maria.look("section[aria-labelledby=week-h]", "Friday looks busiest")
         maria.rest(1.8)
+    with stage.step("accuracy", maria):
+        maria.look("section[aria-labelledby=tests-h]", "In hindsight", "3 periods of 28 days", seconds=1.6)
+        row = page.get_by_role("row")
+        for name, number in (("The app's pick at the time", "pick"), ("Weekday average", "weekday")):
+            expect(row.filter(has_text=name).get_by_role("cell").nth(1)).to_have_text(stage.numbers[number])
+            maria.point(row.filter(has_text=name))
+            maria.rest(2.4)
 
 
 @dataclass
@@ -474,11 +510,32 @@ SCENES = {  # in the order of script.md, which ends with the closing card
     "morning": Scene(morning, ("meet", "nine", "dough", "cheese")),
     "deal": Scene(deal, ("deal",)),
     "sick": Scene(sick, ("sick",)),
-    "forecast": Scene(forecast, ("forecast",)),
+    "forecast": Scene(forecast, ("forecast", "accuracy")),
 }
 
 
-def film(name, shop, seconds):
+def warm_up(stage):
+    """Open the pages before filming, so no model is trained on camera."""
+    maria = Screen(stage, WIDE)
+    maria.sign_in("maria")
+    for path in ("/today", "/dough", "/forecast?day=2026-11-22", "/forecast/week"):
+        maria.go(path)
+    maria.browser.close()
+
+
+def rehearse_upload(stage):
+    """Upload the sales file once off camera. Saving it trains the models on the same numbers as the real take."""
+    maria = Screen(stage, WIDE)
+    maria.sign_in("maria")
+    maria.go("/forecast/upload")
+    maria.page.set_input_files("#file", BUILD / "pizzo-sales.csv")
+    maria.button("Upload and preview").click()
+    maria.button("Save and train").click()
+    maria.page.get_by_text("Ready.").wait_for()
+    maria.browser.close()
+
+
+def film(name, shop, seconds, numbers):
     """Record one scene on its own copy of the shop."""
     folder = BUILD / name
     folder.mkdir()
@@ -489,13 +546,12 @@ def film(name, shop, seconds):
     with web_app(database, folder / "server.log") as url, sample_site(url, folder / "site") as site, \
             sync_playwright() as play:
         stage = Stage(play, url, folder, seconds)
-        stage.site = site
-        if name != "forecast":  # the first forecast trains the models: do that before filming
-            warm = Screen(stage, WIDE)
-            warm.sign_in("maria")
-            for path in ("/today", "/dough", "/forecast?day=2026-11-22"):
-                warm.go(path)
-            warm.browser.close()
+        stage.site, stage.numbers = site, numbers
+        if name == "forecast":
+            rehearse_upload(stage)
+        warm_up(stage)
+        if name == "forecast":
+            forget_old_sales(database, shop)
         SCENES[name].act(stage)
     if [step.name for step in stage.steps] != list(SCENES[name].steps):
         raise RuntimeError(f"The steps of {name} don't match SCENES.")
@@ -528,8 +584,9 @@ def backdrop(screen, text):
       body{{margin:0;width:{WIDTH}px;height:{HEIGHT}px;background:#E7F3EC;position:relative;overflow:hidden;
         font-family:'Atkinson Hyperlegible',sans-serif;color:#1F2A24}}
       .strip{{position:absolute;left:0;right:0;bottom:0;height:{STRIP}px;background:#1F2A24;color:#fff;font-size:36px;
-        line-height:1.25;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 90px;
+        line-height:1.25;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 250px;
         box-sizing:border-box;text-wrap:balance}}
+      .strip small{{position:absolute;left:48px;font-size:26px;color:#C9D6CF;white-space:nowrap}}
       .phone{{position:absolute;background:#1F2A24;border-radius:38px}}
       .who{{position:absolute;left:0;width:680px;top:420px;text-align:right;font:800 54px 'Bricolage Grotesque'}}
       .card,.names{{position:absolute;left:0;right:0;display:flex;justify-content:center;gap:160px}}
@@ -537,7 +594,7 @@ def backdrop(screen, text):
       .note{{position:absolute;left:0;right:0;top:800px;text-align:center;font-size:32px;color:#5F6B64}}
       .names{{top:660px;font:800 54px 'Bricolage Grotesque'}} .names span{{width:380px;text-align:center;white-space:nowrap;
         display:flex;justify-content:center}}
-    </style>{inside}<div class="strip"><span>{escape(text)}</span></div>"""
+    </style>{inside}<div class="strip"><small>{DEMO_NOTE}</small><span>{escape(text)}</span></div>"""
 
 
 def draw_backdrops(steps, lines):
@@ -548,7 +605,10 @@ def draw_backdrops(steps, lines):
             for number, (screen, _) in enumerate(step.parts()):
                 page.set_content(backdrop(screen, lines[step.name]))
                 page.evaluate("document.fonts.ready")
-                if page.evaluate("document.querySelector('.strip span').offsetHeight") > STRIP:
+                fits = page.evaluate("""strip => {
+                  const [note, line] = ['small', 'span'].map(tag => document.querySelector(`.strip ${tag}`).getBoundingClientRect());
+                  return line.height <= strip && note.width > 0 && note.right + 20 <= line.left; }""", STRIP)
+                if not fits:
                     raise SystemExit(f"The caption for {step.name} is too long.")
                 page.screenshot(path=BUILD / f"{step.name}-{number}.png")
         browser.close()
@@ -637,17 +697,19 @@ def main():
     only = parser.parse_args().only
     if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
         raise SystemExit("Install ffmpeg first: brew install ffmpeg")
-    lines, started = read_script(), time.time()
+    if sync_playwright is None:
+        raise SystemExit("Install the recorder's packages first: pip install -r demo/requirements.txt")
+    started = time.time()
     shutil.rmtree(BUILD, ignore_errors=True)
     BUILD.mkdir()
 
-    with ThreadPoolExecutor(2) as pool:
-        voice, shop = pool.submit(record_voice, lines), pool.submit(make_shop, BUILD / "shop.db")
-        seconds, shop = voice.result(), shop.result()
+    shop, numbers = make_shop(BUILD / "shop.db")
+    lines = read_script(numbers)
+    seconds = record_voice(lines)
     chosen = [only] if only else list(SCENES)
     print(f"Recording {', '.join(chosen)}...")
     with ThreadPoolExecutor(len(chosen)) as pool:
-        filmed = list(pool.map(lambda name: film(name, shop, seconds), chosen))
+        filmed = list(pool.map(lambda name: film(name, shop, seconds, numbers), chosen))
     steps = [step for scene in filmed for step in scene]
     if not only:
         steps.append(Step("closing", 0, LEAD + seconds["closing"] + PAUSE + 1, [(0, Card("both"), None)]))

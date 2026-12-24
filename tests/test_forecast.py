@@ -6,7 +6,7 @@ import pytest
 import fme.forecast as model
 from conftest import MANAGER, TODAY, add_sales, named, two_sizes
 from fme.events import add_event, close_day
-from fme.forecast import Choice, History, backtest, best, fit, forecast, latest_tests, learning, retrain, periods_to_test
+from fme.forecast import Choice, History, backtest, best, fit, forecast, latest_tests, learning, periods_to_test, pick_scores, picks, retrain
 from fme.models import Deal, MenuItem
 from fme.web.forms import FILTERS
 
@@ -154,6 +154,70 @@ def test_the_shops_choice_is_saved_and_used(quiet, monkeypatch, choice, fridays)
     assert [test.method for test in tests if test.used] == [choice.method]
     assert tests[0].size_mae == 0 and tests[0].periods == 2
     assert on(quiet, FRIDAY).sizes["large"] == fridays
+
+
+def test_the_pick_by_hand(quiet):
+    """20 every day until 28 days ago, then weekends sell 34 and other days 20.
+
+    Each period starts knowing only 20s. All methods tie, so the pick is the weekday average. It misses by 14
+    on the 8 weekend days of the last 28, and by 0 on the other 76 days.
+    """
+    weekly(quiet, 126, pies=lambda day: 34 if day >= ago(28) and day.weekday() >= 5 else 20)
+    history = History(quiet, TODAY, TODAY)
+    assert picks(periods_to_test(history)) == [WEEKDAY] * 3
+    assert pick_scores(history) == (Decimal(14 * 8) / 84,) * 3
+
+
+def test_the_pick_never_uses_later_sales(quiet):
+    """Changing every sale in the newest period doesn't change what was picked for it."""
+    weekly(quiet, 126)
+    before = [picks(periods_to_test(History(quiet, TODAY, TODAY)))[0]]
+    for sale in quiet.scalars(model.select(model.DailySale).where(model.DailySale.sold_on >= ago(28))):
+        sale.quantity = 500
+    quiet.flush()
+    assert [picks(periods_to_test(History(quiet, TODAY, TODAY)))[0]] == before
+
+
+def test_a_shop_that_was_still_learning_is_scored_on_its_weekday_average(quiet):
+    weekly(quiet, 60)  # 32 days before the only period: under 6 weeks
+    assert picks(periods_to_test(History(quiet, TODAY, TODAY))) == [WEEKDAY]
+
+
+def test_the_pick_and_every_method_are_scored_on_the_same_pies_and_days(engine, pizzo, monkeypatch):
+    from fme.db import shop_session
+    scored, expect = [], History.expect
+
+    def watch(self, item, day, without=(), choice=None):
+        scored.append((self.today, day, item.recipe.size, item.id))
+        return expect(self, item, day, without, choice)
+    with shop_session(engine, pizzo) as session:
+        history = History(session, TODAY, TODAY)
+        periods = periods_to_test(history)
+        chosen = picks(periods)
+        monkeypatch.setattr(History, "expect", watch)
+        found = []
+        for choices in (chosen, *([choice] * len(periods) for choice in (WEEKDAY, LINEAR, BOOSTING))):
+            scored.clear()
+            model.score(history, periods, choices)
+            found.append(list(scored))
+    assert len(periods) == 3 and len(found[0]) == 3 * 28 * 4  # days, pies
+    assert len({key[:3] for key in found[0]}) == 3 * 28 * 2   # days, sizes
+    assert all(each == found[0] for each in found)
+
+
+def test_the_picks_row_is_hidden_without_a_score(quiet, log_in, nine_am):
+    weekly(quiet, 98)
+    retrain(quiet, TODAY)
+    quiet.commit()
+    maria = log_in(MANAGER)
+    for path in ("/dough", "/forecast/week"):
+        page = maria.get(path).text
+        assert "The app's pick at the time" in page and "In hindsight: one method for every period" in page
+    for test in latest_tests(quiet):  # saved before migration 0011
+        test.pick_item_mae = test.pick_size_mae = test.pick_shop_mae = None
+    quiet.commit()
+    page = maria.get("/forecast/week").text
+    assert "Weekday average" in page and "pick at the time" not in page and "For real" not in page
 
 
 def test_a_new_pie_in_an_old_shop_uses_its_weekday_average(quiet, monkeypatch):

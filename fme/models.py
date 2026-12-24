@@ -400,6 +400,10 @@ class ForecastBacktest(ShopOwned, Base):
     item_mae: Mapped[Decimal | None] = mapped_column(ExactDecimal)
     size_mae: Mapped[Decimal | None] = mapped_column(ExactDecimal)  # decides which one is used
     shop_mae: Mapped[Decimal | None] = mapped_column(ExactDecimal)
+    # Only on the used row: the misses of what the shop would really have used in each period, see pick_scores().
+    pick_item_mae: Mapped[Decimal | None] = mapped_column(ExactDecimal)
+    pick_size_mae: Mapped[Decimal | None] = mapped_column(ExactDecimal)
+    pick_shop_mae: Mapped[Decimal | None] = mapped_column(ExactDecimal)
 
 
 class ForecastRun(ShopOwned, Base):
