@@ -1,5 +1,27 @@
 # Food Manager Engine v2: Pizza Edition
 
+## Next session (paused Dec 23, 2026, on branch `v2-h-demo`)
+
+**Done in Phase H**
+- Open-shift pick-up with "Also works" jobs, and its tests. All 420 tests pass.
+- `demo/script.md`: the 12 narration lines. Line 7 says "123 large dough balls, and forty medium", to match the app.
+- `demo/record.py`: records the video with synced AI narration, captions and optional music. A first 84-second video is built at `demo/pizzo-demo.mp4`. It isn't in git.
+
+**Left to do**
+- **Video:** watch it and listen to the voice, then approve it or change `demo/script.md` and re-record. Decide whether to commit the file (9.6 MB) or host it elsewhere.
+- **Narration to check:** line 3 ("built for chains"), since 7shifts and Toast also sell to small shops; line 5 ("AI kitchen manager"), since Sous is fixed rules and the page says "Ask Sous: coming soon".
+- **README:** see Phase H, part 3.
+- **`DECISIONS.md`:** see part 4. Line 12 of the narration ("Every decision written down") depends on it.
+- **GitHub Actions:** see part 5.
+
+**To install**
+- Nothing on the current Mac: ffmpeg, Playwright with its browser, Piper and the voice are installed.
+- On another computer: `brew install ffmpeg`, `pip install -r requirements.txt -r demo/requirements.txt`, then `playwright install chromium`. The voice downloads on the first recording.
+- Optional: a music file you have the rights to use, saved as `demo/music.mp3`.
+- `pizzo.db` is still on the Phase A version. Before using the app: `alembic upgrade head`, `python -m fme.seed --reset --demo` (replaces Pizzo's data), then `python -m fme.set_password maria@pizzo.example`.
+
+---
+
 **v2 is built for one kind of restaurant first: a pizza shop.** Pizza has a short, predictable ingredient list (dough, sauce, cheese, toppings, boxes), so every number in the app can be exact. Once it works perfectly for one pizza shop, we generalize.
 
 **Demo restaurant:** *Pizzo*, a fictional Buffalo pizza-and-wings shop. All data is sample data.
