@@ -118,8 +118,8 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 
 ### Demo video (`demo/`)
 
-- **`script.md`** holds the narration, which is also the captions. Step names must match `SCENES` in `record.py`.
-- **`record.py`** films four scenes at once, each on its own copy of the demo shop. `look()` stops the recording if the page doesn't show the numbers the narration says, so a seed or forecast change can mean editing the script.
+- **`script.md`** holds the narration, which is also the captions. Its numbered lines go with the steps in `SCENES` in `record.py`, in order.
+- **`record.py`** films the scenes at the same time, each on its own copy of the demo shop. `look()` stops the recording if the page doesn't show the numbers the narration says, so a seed or forecast change can mean editing the script.
 - **Captions are pictures** because Homebrew's ffmpeg can't draw text.
 
 ### v2 web app: `fme/web/`

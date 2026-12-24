@@ -249,8 +249,9 @@ There is no separate tester phase. The AI tester agent is a future project (see 
 - Staff never see who called out or why.
 
 **2. Automated demo video** (`demo/record.py`, Playwright, on data from `python -m fme.seed --demo`)
-- **Maria's morning:** login (Sous animation), Morning Brief, cheese check (*"+18 lb over recipe, about $47"*), approve an order, dough plan, Bills game forecast.
-- **Deal launch:** create *"2 large pepperoni for $30"*, profit check, go live, and it appears through the embed.
+- **Opening:** the nightly dough bet, over the Pizzo badge, login and Today.
+- **Maria's morning:** login (Sous animation), Morning Brief, dough plan with the Bills game, cheese check (*"+18 lb over recipe, about $47"*).
+- **Deal launch:** *"2 large pepperoni for $30"*: profit check, go live, and it appears through the embed.
 - **Dee's sick call**, on a phone-size screen: Sam picks up the open shift, Maria approves.
 - **Forecast tab:** upload history, then the day and week forecast.
 - Steady pace with short pauses, a caption for each step, and the Pizzo + Food Manager Engine badges at the start and end.
@@ -270,6 +271,7 @@ There is no separate tester phase. The AI tester agent is a future project (see 
 - Piper TTS (offline, free) generates each line's audio. The first run downloads an English voice. If Piper isn't installed, macOS `say` is used.
 - The recorder measures each clip and holds that step on screen for the clip's length plus a short pause, so voice and video stay in sync.
 - ffmpeg merges video, narration and captions into `demo/pizzo-demo.mp4` (up to 2 minutes).
+- Optional music: if `demo/music.mp3` exists, it's mixed in 10 dB quieter than the narration.
 - One command rebuilds everything: `python demo/record.py`.
 - The README and the video description say the narration is an AI voice generated from the script.
 
