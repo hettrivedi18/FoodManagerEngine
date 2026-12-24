@@ -3,22 +3,36 @@
 ## Next session (paused Dec 23, 2026, on branch `v2-h-demo`)
 
 **Done in Phase H**
-- Open-shift pick-up with "Also works" jobs, and its tests. All 420 tests pass.
+- Open-shift pick-up with "Also works" jobs, and its tests.
 - `demo/script.md`: the 12 narration lines. Line 7 says "123 large dough balls, and forty medium", to match the app.
-- `demo/record.py`: records the video with synced AI narration, captions and optional music. A first 84-second video is built at `demo/pizzo-demo.mp4`. It isn't in git.
+- `demo/record.py`: records the video with synced AI narration, captions and optional music. A first 84-second video is built at `demo/pizzo-demo.mp4`. It isn't in git, and it still shows the old demo banner.
+- Test shop with outside data, five pie sizes, and clearer forecast dates. All 436 tests pass.
 
 **Left to do**
 - **Video:** watch it and listen to the voice, then approve it or change `demo/script.md` and re-record. Decide whether to commit the file (9.6 MB) or host it elsewhere.
 - **Narration to check:** line 3 ("built for chains"), since 7shifts and Toast also sell to small shops; line 5 ("AI kitchen manager"), since Sous is fixed rules and the page says "Ask Sous: coming soon".
-- **README:** see Phase H, part 3.
+- **README:** see Phase H, part 3. Show the outside-data accuracy table below honestly, with both shops, and say both datasets are synthetic. Pizzo still needs the same backtest.
 - **`DECISIONS.md`:** see part 4. Line 12 of the narration ("Every decision written down") depends on it.
 - **GitHub Actions:** see part 5.
+
+**Forecast work to do (planned, not built)**
+- **Model selection:** add the weekday average as a third candidate. Pick the lowest MAE on rolling 28-day backtests, per shop.
+- **Top-down option:** forecast total daily pies, then split them by each item's recent share, for low-volume items. Compare with per-item forecasts by MAE and keep the better one.
+- **Precompute:** make the forecasts in the nightly refresh and cache them, so the Forecast page loads instantly. Today the first page after a start takes about 20 seconds with 91 pies.
+
+**Outside-data accuracy so far** (Pizzo Test Kitchen, synthetic `pizzaplace` data): MAE averaged over four 28-day periods, Sep 2 to Dec 22, 2026, each forecast only from the sales before it.
+
+| | Per pie, per day | Whole shop, per day (about 141 pies) |
+|---|---|---|
+| App's model | 0.972 | 15.8 |
+| Linear baseline | 0.974 | 18.7 |
+| Weekday average | 0.973 | 15.1 |
 
 **To install**
 - Nothing on the current Mac: ffmpeg, Playwright with its browser, Piper and the voice are installed.
 - On another computer: `brew install ffmpeg`, `pip install -r requirements.txt -r demo/requirements.txt`, then `playwright install chromium`. The voice downloads on the first recording.
 - Optional: a music file you have the rights to use, saved as `demo/music.mp3`.
-- `pizzo.db` is still on the Phase A version. Before using the app: `alembic upgrade head`, `python -m fme.seed --reset --demo` (replaces Pizzo's data), then `python -m fme.set_password maria@pizzo.example`.
+- `pizzo.db` is up to date (migration 0009) and also holds Pizzo Test Kitchen. Set its password with `python -m fme.set_password manager@test-kitchen.example`.
 
 ---
 
