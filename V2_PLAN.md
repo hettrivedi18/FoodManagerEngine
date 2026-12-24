@@ -161,6 +161,7 @@ Before the shop opens, the engine runs a daily check and puts a **Morning Brief*
 | Schedule rule warnings | "Jake would hit 42 hours this week." |
 | Unpaid bills due soon | "Sysco bill $612 due Friday." |
 | Live and ending deals | "'2 large for $30' ends Sunday." |
+| Missing data | "No sales entered for yesterday." "No inventory count since Tuesday." |
 | Goals | "Yesterday: sales $2,140 (goal $2,000 ✓), food cost 27% (goal 26% ✗)." |
 
 **Complaints:** staff or the manager log a complaint in seconds (type: late, cold, wrong order, quality, staff; channel: phone, in person, delivery app, review; optional order note). The brief groups repeats so patterns stand out: *"3 'cold pizza' complaints this week, all delivery after 8pm."*
@@ -196,7 +197,40 @@ Every table except `settings` has `restaurant_id`.
 | **D. Pizza core** | Recipes & live costing, dough planner, cheese check, orders, bills, complaints log, goals | Dough plan and cheese variance have tests with known answers |
 | **E. Staff** | Staff portal, schedule builder (weekly grid), requests, NY rule warnings | One test per NY rule |
 | **F. Forecast + deals + Morning Check** | Events, gradient boosting vs. baseline (MAE, time split), "why" text, deals with profit check, public feed, 9 AM Morning Brief | MAE table in README; deals.json shows live deals only |
-| **G. Demo** | README with screenshots, 60-second video | A stranger runs it in 5 minutes |
+| **G. Forecast tab** | Sales history upload, day forecast, week forecast, accuracy (details below) | Known history gives a known day and week forecast; staff get 403 on Forecast |
+| **H. Demo** | README with screenshots, 60-second video | A stranger runs it in 5 minutes |
+
+### Phase F: details
+- **Deal prices:** once deals exist, sales and food cost use the actual deal price for deal orders, not the full menu price. Test with *"2 large pepperoni for $30"*: sales $30.00, food cost 27.1%.
+- **Missing data:** the Morning Check flags *"No sales entered for yesterday"* and *"No inventory count since X"*.
+- **Closed days:** restaurants can mark closed days (e.g. Christmas). Closed days need no dough plan and aren't zero-sales days for the forecast.
+
+### Phase G: Forecast tab
+New sidebar section "Forecast" (manager only), with three views:
+
+**1. Upload history**
+- Upload past sales CSV (date, item, size, quantity), preview, item mapping, validation, closed days, re-import updates instead of duplicating.
+- After upload: *"Trained on 112 days (Sep 1 – Dec 21). Ready."*
+
+**2. Day forecast** (pick any date up to 14 days ahead)
+- Total pies and expected sales ($) for that day, with a range (low–high).
+- Breakdown by item and size (large cheese, large pepperoni, medium...).
+- What it means for the kitchen: dough balls to make (and which night), mozzarella, flour, sauce, pepperoni needed, boxes.
+- Plain-language reasons: *"+40% Bills home game"*, *"Friday peak"*, *"Deal: 2 large for $30"*.
+- Suggested extra staff by role.
+
+**3. Week forecast** (next 7 days)
+- One bar per day with expected pies and sales ($), events marked.
+- Week totals: pies, sales, food cost estimate, ingredients to order for the week.
+- Compared with the same week last year (if history exists) and last week.
+- "Busiest day" and "slowest day" called out in one sentence.
+
+**Always show**
+- Accuracy: last 7 days forecast vs actual, as % accuracy.
+- Cold start: under 6 weeks of data, use day-of-week averages and show *"Learning: X of 6 weeks of data"*.
+- Model: baseline vs gradient boosting, best by MAE on the most recent 4 weeks, retrained nightly after sales are entered.
+
+**Tests:** known history gives a known day and week forecast, ingredient math from forecast matches recipe cards, cold start path, accuracy calculation, CSV validation, staff get 403 on Forecast.
 
 ---
 
