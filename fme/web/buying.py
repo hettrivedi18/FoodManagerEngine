@@ -20,15 +20,6 @@ def ingredients():
     return g.db.scalars(select(Ingredient).order_by(Ingredient.id)).all()
 
 
-def chosen(model, field, label):
-    """The row picked in a form's menu."""
-    value = request.form.get(field, "")
-    row = g.db.get(model, int(value)) if value.isascii() and value.isdigit() and len(value) < 10 else None
-    if row is None:
-        raise Problem(f"Choose {label}.")
-    return row
-
-
 # ---------- Orders ----------
 
 def orders_page(**_):
@@ -54,7 +45,7 @@ def orders():
 @role_required("manager")
 @forms.or_show(orders_page)
 def new_order():
-    order = order_rules.create_order(g.db, chosen(Supplier, "supplier_id", "a supplier").id,
+    order = order_rules.create_order(g.db, forms.chosen(Supplier, "supplier_id", "a supplier").id,
                                      forms.day("needed_on", "a date", required=False))
     g.db.commit()
     return redirect(url_for("pages.order", order_id=order.id))
@@ -80,7 +71,7 @@ def new_supplier():
 @forms.or_show(orders_page)
 def add_to_order():
     """The "Add to order" buttons on Today and Dough plan."""
-    ingredient = chosen(Ingredient, "ingredient_id", "an ingredient")
+    ingredient = forms.chosen(Ingredient, "ingredient_id", "an ingredient")
     order = order_rules.add_to_draft(g.db, ingredient, forms.whole("packs", "how many packs"))
     g.db.commit()
     flash(f"{ingredient.name} is on this draft. Check it, then approve.")
@@ -97,7 +88,7 @@ def order(order_id):
 @role_required("manager")
 @forms.or_show(order_page)
 def order_line(order_id):
-    order_rules.set_line(g.db, forms.find(Order, order_id), chosen(Ingredient, "ingredient_id", "an ingredient"),
+    order_rules.set_line(g.db, forms.find(Order, order_id), forms.chosen(Ingredient, "ingredient_id", "an ingredient"),
                          forms.whole("packs", "how many packs"))
     g.db.commit()
     return redirect(url_for("pages.order", order_id=order_id))
@@ -177,10 +168,10 @@ def save_bill():
                 item, packs, forms.number(f"size_{item.id}", f"{item.name} pack size", required=False) or item.pack_size,
                 forms.cents(f"price_{item.id}", f"the price per pack for {item.name}")))
     _, changed = bill_rules.save_bill(
-        g.db, current_user.id, shop_today(g.db), chosen(Supplier, "supplier_id", "a supplier").id,
+        g.db, current_user.id, shop_today(g.db), forms.chosen(Supplier, "supplier_id", "a supplier").id,
         forms.cents("total", "the bill's total"), forms.day("billed_on", "the bill date"),
         due_on=forms.day("due_on", "a due date", required=False), number=forms.text("number", 60) or None,
-        order_id=chosen(Order, "order_id", "an order").id if request.form.get("order_id") else None, lines=lines)
+        order_id=forms.chosen(Order, "order_id", "an order").id if request.form.get("order_id") else None, lines=lines)
     g.db.commit()
     flash("Bill saved." + (f" New prices: {', '.join(item.name for item in changed)}." if changed else ""))
     return redirect(url_for("pages.bills"))

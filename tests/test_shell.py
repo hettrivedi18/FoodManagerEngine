@@ -50,7 +50,7 @@ def test_people_only_see_and_open_their_own_sections(log_in, email, home, mine, 
         assert browser.get(path).status_code == 403, path
 
 
-def test_schedule_placeholder(log_in):
+def test_schedule_title(log_in):
     assert "<h1>Weekly schedule</h1>" in log_in(MANAGER).get("/schedule").text
 
 

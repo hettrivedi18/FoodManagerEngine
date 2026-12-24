@@ -1,0 +1,31 @@
+{% extends "app.html" %}
+{% block title %}My hours{% endblock %}
+{% macro money(amount) %}${{ "%.2f" | format(amount) }}{% endmacro %}
+{% block content %}
+<div class="stack">
+  <section class="panel" aria-labelledby="hours-h">
+    <div class="head"><div><h2 id="hours-h">Week of {{ week | day }}</h2><p class="sub">From the published schedule, without unpaid breaks.</p></div>
+      <div class="buttons"><a class="act" href="{{ url_for('pages.my_hours', week=before) }}"><span aria-hidden="true">←</span><span class="visually-hidden">Week before</span></a><a class="act" href="{{ url_for('pages.my_hours', week=after) }}"><span aria-hidden="true">→</span><span class="visually-hidden">Week after</span></a></div></div>
+    <ul class="rows">{% for shift, minutes, ended in shifts %}<li><div><b>{{ shift.start | day }}</b><small>{{ shift.start | clock }} – {{ (shift.left or shift.end) | clock }}{% if shift.left %} (sent home early){% endif %}</small></div><span>{{ minutes | hours }} h{% if not ended %} <span class="status warn">Coming up</span>{% endif %}</span></li>
+      {% else %}<li>No published shifts this week.</li>{% endfor %}</ul>
+    <p class="total">Worked so far: <b>{{ worked | hours }} hours</b></p>
+  </section>
+  {% if pay %}<section class="panel" aria-labelledby="pay-h">
+    <div class="head"><div><h2 id="pay-h">Estimated pay</h2><p class="sub">An estimate before taxes and tips, at your current wage of {{ wage | money }}. Your paycheck is what counts.</p></div></div>
+    <ul class="rows">
+      <li><span>Regular, {{ (pay.minutes - pay.overtime_minutes) | hours }} h</span><span>{{ money(pay.regular) }}</span></li>
+      {% if pay.overtime %}<li><span>Overtime at 1.5×, {{ pay.overtime_minutes | hours }} h</span><span>{{ money(pay.overtime) }}</span></li>{% endif %}
+      {% if pay.spread %}<li><span>Long days (over 10 hours start to end)</span><span>{{ money(pay.spread) }}</span></li>{% endif %}
+      {% if pay.call_in %}<li><span>Sent home early (call-in pay)</span><span>{{ money(pay.call_in) }}</span></li>{% endif %}
+      {% if pay.sick %}<li><span>Sick leave, {{ sick_used | hours }} h</span><span>{{ money(pay.sick) }}</span></li>{% endif %}
+      <li><b>So far</b><b>{{ money(pay.total) }}</b></li>
+      {% if planned %}<li><span>If you work the rest: {{ planned.minutes | hours }} h</span><span>{{ money(planned.total) }}</span></li>{% endif %}
+    </ul>
+  </section>{% endif %}
+  <section class="panel" aria-labelledby="sick-h">
+    <div class="head"><h2 id="sick-h">Sick leave</h2></div>
+    <p><b>{{ sick_left | hours }} hours</b> left{% if not sick_paid %}, unpaid{% endif %}. You earn 1 hour for every 30 you work.</p>
+    <p class="sub">{{ note }}</p>
+  </section>
+</div>
+{% endblock %}

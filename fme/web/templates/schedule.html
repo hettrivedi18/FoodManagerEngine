@@ -1,0 +1,40 @@
+{% extends "app.html" %}
+{% block title %}Weekly schedule{% endblock %}
+{% block css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/schedule.css') }}">{% endblock %}
+{% macro shift_link(shift) %}{% set item = cell(shift) %}
+<a class="shift{{ ' cover' if item.needs_cover }}{{ ' open' if not shift.staff_profile_id and not item.needs_cover }}" href="{{ url_for('pages.shift', shift_id=item.id) }}">
+  <b>{{ item.start | clock }} – {{ item.end | clock }}</b><span>{{ item.job }}</span>
+  {%- if item.needs_cover %}<span class="flag">Needs cover</span>{% elif not shift.staff_profile_id %}<span class="flag">Open</span>{% endif %}
+  {%- if item.left %}<span class="flag">Sent home {{ item.left | clock }}</span>{% endif %}</a>{% endmacro %}
+{% macro add_link(day, profile=None, name="an open shift") %}<a class="add" href="{{ url_for('pages.new_shift', day=day, staff=profile.id if profile else None) }}"><span aria-hidden="true">+</span><span class="visually-hidden">Add {{ "a shift for " ~ name if profile else name }}, {{ day | day }}</span></a>{% endmacro %}
+{% block content %}
+<div class="bar">
+  <div class="weeks"><a class="act" href="{{ url_for('pages.schedule', week=before, job=job) }}"><span aria-hidden="true">←</span><span class="visually-hidden">Week before</span></a>
+    <b>{{ week.days[0] | day }} – {{ week.days[6] | day }}</b>
+    <a class="act" href="{{ url_for('pages.schedule', week=after, job=job) }}"><span aria-hidden="true">→</span><span class="visually-hidden">Week after</span></a>
+    <span class="status {{ 'hit' if week.published else 'warn' }}">{{ "✓ Published" if week.published else "Draft: staff can't see it" }}</span></div>
+  {% if not week.published %}<form method="post" action="{{ url_for('pages.publish_schedule') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="week" value="{{ week.start }}">
+    <button class="act primary">Publish{% if week.warning_count and not job %} with {{ week.warning_count }} warning{{ "s" if week.warning_count != 1 }}{% endif %}</button></form>{% endif %}
+</div>
+<nav class="filters" aria-label="Show one job">
+  <a href="{{ url_for('pages.schedule', week=week.start, day=picked) }}"{% if not job %} aria-current="true"{% endif %}>Everyone</a>
+  {% for value, label in jobs.items() %}<a href="{{ url_for('pages.schedule', week=week.start, job=value, day=picked) }}"{% if job == value %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+<nav class="daypick" aria-label="Day">{% for day in week.days %}<a href="{{ url_for('pages.schedule', week=week.start, job=job, day=day) }}"{% if day == picked %} aria-current="date"{% endif %}>{{ day.strftime("%a") }}<b>{{ day.day }}</b></a>{% endfor %}</nav>
+<div class="panel grid-wrap" tabindex="0" role="region" aria-label="Schedule">
+  <table class="schedule">
+    <thead><tr><th scope="col">Who</th>{% for day in week.days %}<th scope="col" class="day{{ ' picked' if day == picked }}{{ ' today' if day == today }}">{{ day.strftime("%a") }} {{ day.day }}{% if day == today %}<span class="visually-hidden"> (today)</span>{% endif %}</th>{% endfor %}</tr></thead>
+    <tbody>
+      <tr class="unfilled"><th scope="row">Open shifts</th>{% for day in week.days %}<td class="day{{ ' picked' if day == picked }}">{% for shift in week.open.get(day, []) %}{{ shift_link(shift) }}{% endfor %}{{ add_link(day) }}</td>{% endfor %}</tr>
+      {% for row in week.rows %}{% set name = row.profile.user.name %}
+      <tr{% if row.warnings %} class="has-notes"{% endif %}><th scope="row">{{ name }}<small>{{ jobs[row.profile.job] }}{% if row.profile.user.role == "manager" %} · Manager{% endif %}{% if row.profile.minor %} · Minor{% endif %}{% if not row.profile.user.active %} · Deactivated{% endif %}</small><small><b>{{ row.minutes | hours }} h</b> this week</small></th>
+        {% for day in week.days %}<td class="day{{ ' picked' if day == picked }}">{% for shift in row.days.get(day, []) %}{{ shift_link(shift) }}{% endfor %}{% if row.profile.user.active %}{{ add_link(day, row.profile, name) }}{% endif %}</td>{% endfor %}</tr>
+      {% if row.warnings %}<tr class="notes"><td colspan="8"><ul aria-label="Warnings for {{ name }}">{% for warning in row.warnings %}<li><span class="status warn"><span aria-hidden="true">!</span> {{ warning.rule }}</span> {{ warning.text }}</li>{% endfor %}</ul></td></tr>{% endif %}
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<form class="school" method="post" action="{{ url_for('pages.schedule_school') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="week" value="{{ week.start }}">
+  <label class="check"><input type="checkbox" name="school_out"{{ " checked" if week.saved and week.saved.school_out }}> No school all week (minors can work more hours)</label><button class="act">Save</button></form>
+<p class="sub">{{ note }} Hours leave out unpaid breaks. Not checked: tips, class times, and permission for minors to work past 10 PM.</p>
+{% endblock %}

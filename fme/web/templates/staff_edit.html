@@ -1,0 +1,49 @@
+{% extends "app.html" %}
+{% block title %}{{ person.name }}{% endblock %}
+{% block content %}
+<div class="stack">
+  <section class="panel" aria-labelledby="job-h">
+    <div class="head"><div><h2 id="job-h">Job and pay</h2><p class="sub">{{ person.email }}</p></div><a class="link" href="{{ url_for('pages.staff') }}">All staff</a></div>
+    <form method="post" action="{{ url_for('pages.staff_member', user_id=person.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% set job = request.form.get("job", profile.job if profile else "") %}
+      <div class="field"><label for="job">Job</label><select id="job" name="job" required><option value="">Choose a job</option>{% for value, label in jobs.items() %}<option value="{{ value }}"{{ " selected" if value == job }}>{{ label }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="wage">Hourly wage ($)</label>
+        <input id="wage" name="wage" inputmode="decimal" aria-describedby="wage-help" value="{{ request.form.get('wage', '%.2f' | format(profile.hourly_wage_cents / 100) if profile and profile.hourly_wage_cents is not none else '') }}"{{ " required" if person.role == "staff" }}>
+        <p class="sub" id="wage-help">NY minimum here is ${{ minimum }}.{% if person.role == "manager" %} Leave empty if salaried. Salaried managers get no wage or overtime warnings: check with NY DOL that they're exempt.{% endif %}</p></div>
+      <label class="check"><input type="checkbox" name="minor"{{ " checked" if (("minor" in request.form) if request.form else (profile and profile.minor)) }}> 16 or 17 years old</label>
+      <button class="act primary">Save</button>
+    </form>
+    <p class="sub">{{ note }}</p>
+  </section>
+  {% if profile %}
+  <section class="panel" aria-labelledby="can-h">
+    <div class="head"><div><h2 id="can-h">Availability</h2><p class="sub">{{ person.name.split()[0] }} sets this on their own page.</p></div></div>
+    {% if availability %}<ul class="rows">{% for name in weekdays %}{% set row = availability.get(loop.index0) %}
+      <li><b>{{ name }}</b><span>{% if not row or row.starts is none %}Can't work{% elif row.starts == row.ends %}Any time{% else %}{{ row.starts | clock }} – {{ row.ends | clock }}{% endif %}</span></li>{% endfor %}</ul>
+    {% else %}<p>Not set yet.</p>{% endif %}
+    <p class="total">Sick leave left: <b>{{ sick_minutes | hours }} hours</b>{% if not sick_paid %}, unpaid (4 or fewer people work here){% endif %}. Earned from published shifts, 1 hour per 30 worked.</p>
+  </section>
+  <section class="panel" aria-labelledby="doc-h">
+    <div class="head"><div><h2 id="doc-h">Documents</h2><p class="sub">Only you and {{ person.name.split()[0] }} can open these. They aren't encrypted, so don't upload Social Security numbers or bank details.</p></div></div>
+    <ul class="rows">{% for document in documents %}
+      <li><div><b>{{ document.name }}</b><small>{{ document.created_at | day }}</small></div>
+        <div class="buttons"><a class="act" href="{{ url_for('pages.staff_document', document_id=document.id) }}">Download<span class="visually-hidden"> {{ document.name }}</span></a>
+        <form method="post" action="{{ url_for('pages.delete_document', document_id=document.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act danger">Delete<span class="visually-hidden"> {{ document.name }}</span></button></form></div></li>
+      {% else %}<li>No documents yet.</li>{% endfor %}</ul>
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('pages.upload_document', user_id=person.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="doc-name">Document name</label><input id="doc-name" name="name" maxlength="120" required></div>
+      <div class="field"><label for="file">PDF, PNG or JPEG, up to {{ max_mb }} MB</label><input id="file" name="file" type="file" accept="application/pdf,image/png,image/jpeg" required></div>
+      <button class="act primary">Share document</button>
+    </form>
+  </section>{% endif %}
+  {% if person.role == "staff" %}
+  <section class="panel" aria-labelledby="access-h">
+    <div class="head"><h2 id="access-h">Access</h2></div>
+    {% if person.active %}<details><summary>Deactivate {{ person.name }}</summary>
+      <p>They're logged out right away, their future shifts become open and their waiting requests close. Their history stays.</p>
+      <form method="post" action="{{ url_for('pages.deactivate_staff', user_id=person.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act danger">Yes, deactivate</button></form></details>
+    {% else %}<p>Deactivated. Reactivating lets them log in with their old password. Their old shifts stay open.</p>
+    <form method="post" action="{{ url_for('pages.reactivate_staff', user_id=person.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act primary">Reactivate</button></form>{% endif %}
+  </section>{% endif %}
+</div>
+{% endblock %}

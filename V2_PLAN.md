@@ -124,6 +124,8 @@ No real payroll or tax filing in v2.
   - Open shifts and "needs cover" have their own row.
   - The manager's own shifts appear in this grid, so managers don't need a separate "My shifts" page.
   - Staff still see only their own shifts.
+- **Hours** come from the published schedule (no time clock); the manager can record "sent home early." A manager with no hourly wage is salaried.
+- **Swaps** give a shift to a coworker: they agree first, then the manager approves.
 - **Requests:** a sick call-out marks the shift "needs cover" and suggests available staff who won't go into overtime.
 
 ### New York rules (stored as settings with effective dates; the app warns, the manager decides)
@@ -137,7 +139,7 @@ No real payroll or tax filing in v2.
 | Call-in pay | Sent home early: at least 3 hours' pay for one shift |
 | Meal breaks | Over 6 hours across 11am–2pm: 30 min. Over 6 hours starting 1pm–6am: 45 min. Before 11am to after 7pm: extra 20 min between 5 and 7pm |
 | Sick leave | 1 hour per 30 worked. Cap 40 hours/year (5–99 employees) or 56 (100+) |
-| Minors 16–17, school in session | 4 hours Mon–Thu, 8 hours Fri–Sun, 28/week, 6am–10pm on school nights |
+| Minors 16–17, school in session | 4 hours Mon–Thu, 8 hours Fri–Sun, 28/week, 6am–10pm on school nights, at most 6 days. No school all week: 8 hours/day, 48/week, until midnight |
 
 ### Deals
 - A deal has a title, the pies included, a price, dates, days of the week, and a status: draft, live or ended.

@@ -1,0 +1,33 @@
+{% extends "app.html" %}
+{% block title %}Requests{% endblock %}
+{% macro shift_menu(id) %}<div class="field"><label for="{{ id }}">Shift</label><select id="{{ id }}" name="shift_id" required>{% for key, label in shifts %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>{% endmacro %}
+{% macro note(id, label="Note (optional)") %}<div class="field"><label for="{{ id }}">{{ label }}</label><input id="{{ id }}" name="details" maxlength="500"></div>{% endmacro %}
+{% block content %}
+<div class="stack">
+  {% if asked %}<section class="panel" aria-labelledby="asked-h">
+    <div class="head"><h2 id="asked-h">Can you take this shift?</h2></div>
+    <ul class="rows">{% for ask in asked %}<li><div><b>{{ who(ask) }}</b> · {{ describe(ask) }}{% if ask.details %}<small>“{{ ask.details }}”</small>{% endif %}</div>
+      <form class="buttons" method="post" action="{{ url_for('pages.answer_swap', request_id=ask.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act primary" name="answer" value="yes">I'll take it</button><button class="act" name="answer" value="no">I can't</button></form></li>{% endfor %}</ul>
+  </section>{% endif %}
+  <section class="panel" aria-labelledby="new-h">
+    <div class="head"><h2 id="new-h">Ask for something</h2></div>
+    <details><summary>Call in sick</summary>{% if shifts %}<p class="sub">Your manager is told right away. You have {{ sick_minutes | hours }} hours of sick leave.</p>
+      <form method="post" action="{{ url_for('pages.call_in_sick') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ shift_menu("sick-shift") }}{{ note("sick-note", "Note (optional, you don't have to say what's wrong)") }}<button class="act primary">Call in sick</button></form>{% else %}<p>You have no shifts coming up.</p>{% endif %}</details>
+    <details><summary>Time off</summary><form method="post" action="{{ url_for('pages.ask_time_off') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="first">First day</label><input id="first" name="first" type="date" required></div>
+      <div class="field"><label for="last">Last day (leave empty for one day)</label><input id="last" name="last" type="date"></div>{{ note("off-note") }}<button class="act primary">Ask for time off</button></form></details>
+    <details><summary>Swap a shift</summary>{% if shifts and coworkers %}<p class="sub">Give your shift to a coworker. They agree first, then your manager approves.</p>
+      <form method="post" action="{{ url_for('pages.ask_swap') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ shift_menu("swap-shift") }}
+      <div class="field"><label for="coworker_id">Who could take it?</label><select id="coworker_id" name="coworker_id" required>{% for key, name in coworkers.items() %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select></div>{{ note("swap-note") }}<button class="act primary">Ask to swap</button></form>{% else %}<p>You have no shifts to swap.</p>{% endif %}</details>
+    <details><summary>Pay advance</summary><p class="sub">If it's approved, you and your manager agree in writing how it's paid back.</p>
+      <form method="post" action="{{ url_for('pages.ask_pay_advance') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="field"><label for="amount">Amount ($)</label><input id="amount" name="amount" inputmode="decimal" required></div>{{ note("pay-note") }}<button class="act primary">Ask for an advance</button></form></details>
+  </section>
+  <section class="panel" aria-labelledby="mine-h">
+    <div class="head"><h2 id="mine-h">My requests</h2></div>
+    <ul class="rows">{% for ask in mine %}<li><div>{{ summary(ask) }}{% if ask.kind == "swap" and ask.status == "pending" %}<small>{{ names.get(ask.coworker_id, "Your coworker") }} {{ "agreed. Waiting for your manager." if ask.agreed_at else "hasn't answered yet." }}</small>{% endif %}</div>
+      <div class="buttons"><span class="status {{ {'approved': 'hit', 'denied': 'miss'}.get(ask.status, 'warn') }}">{{ ("Sent" if ask.status == "pending" else "Seen") if ask.kind == "sick" else ask.status | capitalize }}</span>
+      {% if ask.status == "pending" and ask.kind != "sick" %}<form method="post" action="{{ url_for('pages.cancel_request', request_id=ask.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act">Cancel<span class="visually-hidden"> {{ summary(ask) }}</span></button></form>{% endif %}</div></li>
+      {% else %}<li>No requests yet.</li>{% endfor %}</ul>
+  </section>
+</div>
+{% endblock %}

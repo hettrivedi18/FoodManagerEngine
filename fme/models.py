@@ -9,7 +9,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
-    JSON, CheckConstraint, ForeignKey, ForeignKeyConstraint, Integer, MetaData,
+    JSON, CheckConstraint, ForeignKey, ForeignKeyConstraint, Integer, LargeBinary, MetaData,
     String, Text, UniqueConstraint,
 )
 from sqlalchemy.orm import (
@@ -194,8 +194,36 @@ class StaffProfile(ShopOwned, Base):
 
     user_id: Mapped[int]
     job: Mapped[str] = mapped_column(String(20))
-    hourly_wage_cents: Mapped[int] = mapped_column(Cents)
+    hourly_wage_cents: Mapped[int | None] = mapped_column(Cents)  # empty = salaried
     hired_on: Mapped[date]
+    minor: Mapped[bool] = mapped_column(default=False)  # 16 or 17 years old
+
+    user: Mapped[User] = relationship(viewonly=True)
+
+
+class Availability(ShopOwned, Base):
+    """When someone can work on one weekday. No rows at all means they haven't said."""
+    __tablename__ = "availability"
+    links = {"staff_profile_id": "staff_profiles"}
+    rules = (UniqueConstraint("staff_profile_id", "weekday"),
+             CheckConstraint("weekday BETWEEN 0 AND 6", name="weekday"))
+
+    staff_profile_id: Mapped[int]
+    weekday: Mapped[int]  # 0 = Monday
+    starts: Mapped[time | None]  # empty = can't work that day
+    ends: Mapped[time | None]  # at or before `starts` = the next day, so 00:00 to 00:00 is all day
+
+
+class Document(ShopOwned, Base):
+    """A file the manager shared with one person. Kept here because static/ is public."""
+    __tablename__ = "documents"
+    links = {"staff_profile_id": "staff_profiles"}
+
+    staff_profile_id: Mapped[int]
+    name: Mapped[str] = mapped_column(String(120))
+    content_type: Mapped[str] = mapped_column(String(40))
+    content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)  # not loaded in lists
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 # ---------- Ingredients, recipes and menu ----------
@@ -423,23 +451,31 @@ class Schedule(ShopOwned, Base):
 
     week_start: Mapped[date]
     status: Mapped[str] = mapped_column(String(10), default="draft")
+    school_out: Mapped[bool] = mapped_column(default=False)  # no school all week: other limits for minors
+    published_at: Mapped[datetime | None]
 
 
 class Shift(ShopOwned, Base):
     __tablename__ = "shifts"
-    links = {"schedule_id": "schedules", "staff_profile_id": "staff_profiles"}
+    links = {"schedule_id": "schedules", "staff_profile_id": "staff_profiles", "called_out_id": "staff_profiles"}
     rules = (one_of("job", *JOBS),)
 
     schedule_id: Mapped[int]
-    staff_profile_id: Mapped[int | None]  # empty = needs cover
+    staff_profile_id: Mapped[int | None]  # empty = open, or needs cover if called_out_id is set
+    called_out_id: Mapped[int | None]  # who called in sick
     job: Mapped[str] = mapped_column(String(20))
-    starts_at: Mapped[datetime]
+    starts_at: Mapped[datetime]  # UTC, like ends_at and sent_home_at
     ends_at: Mapped[datetime]
+    break_minutes: Mapped[int] = mapped_column(default=0)  # unpaid
+    sent_home_at: Mapped[datetime | None]  # when they left, if sent home early
+
+    schedule: Mapped[Schedule] = relationship(viewonly=True)
 
 
 class Request(ShopOwned, Base):
     __tablename__ = "requests"
-    links = {"staff_profile_id": "staff_profiles", "shift_id": "shifts"}
+    links = {"staff_profile_id": "staff_profiles", "shift_id": "shifts", "coworker_id": "staff_profiles",
+             "decided_by_id": "users"}
     rules = (
         one_of("kind", "sick", "time_off", "swap", "pay_advance"),
         one_of("status", "pending", "approved", "denied"),
@@ -450,7 +486,17 @@ class Request(ShopOwned, Base):
     kind: Mapped[str] = mapped_column(String(20))
     status: Mapped[str] = mapped_column(String(10), default="pending")
     details: Mapped[str | None] = mapped_column(Text)
+    starts_on: Mapped[date | None]  # time off, or the day of a sick call
+    ends_on: Mapped[date | None]
+    amount_cents: Mapped[int | None] = mapped_column(Cents)  # pay advance
+    sick_minutes: Mapped[int | None]  # sick leave used by a sick call
+    coworker_id: Mapped[int | None]  # who a swap gives the shift to
+    agreed_at: Mapped[datetime | None]  # when the coworker said yes
+    decided_by_id: Mapped[int | None]
+    decided_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+    shift: Mapped[Shift | None] = relationship(viewonly=True)
 
 
 class Notification(ShopOwned, Base):

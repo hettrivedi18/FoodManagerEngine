@@ -1,8 +1,13 @@
 {% extends "app.html" %}
 {% block title %}My shifts{% endblock %}
 {% block content %}
-<section class="panel">
-  <h2>Coming in Phase E</h2>
-  <p class="sub">Your shifts for the week, with times and jobs.</p>
-</section>
+<div class="stack">
+  {% for monday, shifts in weeks.items() %}
+  <section class="panel" aria-labelledby="week-{{ loop.index }}">
+    <div class="head"><h2 id="week-{{ loop.index }}">{{ "This week" if monday == this_week else "Week of " ~ (monday | day) }}</h2></div>
+    <ul class="rows">{% for shift in shifts %}<li><div><b>{{ shift.start | day }}</b><small>{{ shift.job }}</small></div><b>{{ shift.start | clock }} – {{ shift.end | clock }}</b></li>{% endfor %}</ul>
+  </section>
+  {% else %}<section class="panel"><h2>No shifts coming up</h2><p class="sub">New shifts show here when your manager publishes the schedule.</p></section>{% endfor %}
+  <p><a class="act" href="{{ url_for('pages.my_requests') }}">Can't make a shift?</a></p>
+</div>
 {% endblock %}

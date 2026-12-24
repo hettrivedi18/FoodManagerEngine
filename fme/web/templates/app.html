@@ -15,12 +15,12 @@
   </main>
 
   <nav class="tabs" aria-label="Main">
-    {% set on_tab = namespace(found=false) %}
+    {% set on_tab = namespace(found=false, waiting=0) %}
     {% for section in nav_tabs %}
-    {% set here = section.contains(request.path) %}{% if here %}{% set on_tab.found = true %}{% endif %}
-    <a href="{{ url_for(section.endpoint) }}"{% if here %} aria-current="page"{% endif %}><svg aria-hidden="true"><use href="#i-{{ section.icon }}"/></svg>{{ section.tab }}</a>
+    {% set on_tab.waiting = on_tab.waiting + waiting.get(section.name, 0) %}{% set here = section.contains(request.path) %}{% if here %}{% set on_tab.found = true %}{% endif %}
+    <a href="{{ url_for(section.endpoint) }}"{% if here %} aria-current="page"{% endif %}><svg aria-hidden="true"><use href="#i-{{ section.icon }}"/></svg>{{ section.tab }}{% if waiting[section.name] %}<span class="dot"><span class="visually-hidden">: {{ waiting[section.name] }} waiting</span></span>{% endif %}</a>
     {% endfor %}
-    <a href="{{ url_for('pages.more') }}"{% if not on_tab.found %} aria-current="{{ 'page' if request.path == url_for('pages.more') else 'true' }}"{% endif %}><svg aria-hidden="true"><use href="#i-more"/></svg>More</a>
+    <a href="{{ url_for('pages.more') }}"{% if not on_tab.found %} aria-current="{{ 'page' if request.path == url_for('pages.more') else 'true' }}"{% endif %}><svg aria-hidden="true"><use href="#i-more"/></svg>More{% if waiting.values() | sum > on_tab.waiting %}<span class="dot"><span class="visually-hidden">: something is waiting</span></span>{% endif %}</a>
   </nav>
 </div>
 {% endblock %}

@@ -12,7 +12,7 @@
     <button disabled>Ask</button>
   </form>
 </div>
-<p class="sample"><b>Sample data</b> is still used for Working now, Deal live and the Requests badge. Everything else is from your shop's records.</p>
+<p class="sample"><b>Sample data</b> is still used for Deal live. Everything else is from your shop's records.</p>
 {% endblock %}
 {% block content %}
 {% set tone_icons = {
@@ -101,11 +101,11 @@
   </section>
 
   <section class="panel third" aria-labelledby="crew-h">
-    <div class="head"><div><h2 id="crew-h">Working now <span class="pill">Sample</span></h2><p class="sub">{{ crew | length }} on shift</p></div><a class="link" href="{{ url_for('pages.schedule') }}">Schedule</a></div>
+    <div class="head"><div><h2 id="crew-h">Working now</h2><p class="sub">{{ crew | length }} on shift</p></div><a class="link" href="{{ url_for('pages.schedule') }}">Schedule</a></div>
     <ul class="people">
       {% for person in crew %}
       <li><span class="avatar {{ loop.cycle('basil', 'lake', 'saffron', 'stone') }}" aria-hidden="true">{{ person.name[:2] | upper }}</span><div><b>{{ person.name }}</b><small>{{ person.job }}</small></div><span class="time">{{ person.time }}</span></li>
-      {% endfor %}
+      {% else %}<li>Nobody is on shift right now.</li>{% endfor %}
     </ul>
   </section>
 

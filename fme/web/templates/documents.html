@@ -1,0 +1,9 @@
+{% extends "app.html" %}
+{% block title %}Documents{% endblock %}
+{% block content %}
+<div class="stack"><section class="panel">
+  <p class="sub">Files your manager shared with you. Only you and your managers can open them.</p>
+  <ul class="rows">{% for document in documents %}<li><div><b>{{ document.name }}</b><small>{{ document.created_at | day }}</small></div><a class="act" href="{{ url_for('pages.my_document', document_id=document.id) }}">Download<span class="visually-hidden"> {{ document.name }}</span></a></li>
+    {% else %}<li>No documents yet.</li>{% endfor %}</ul>
+</section></div>
+{% endblock %}

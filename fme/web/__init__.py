@@ -10,7 +10,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from dotenv import dotenv_values
-from flask import Flask, render_template, request
+from flask import Flask, g, render_template, request
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_login import current_user
@@ -20,7 +20,6 @@ from werkzeug.exceptions import HTTPException
 from fme.db import make_engine
 from fme.mail import BACKENDS
 from fme.web.nav import nav_for
-from fme.web.sample_data import WAITING
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 ENV_FILE = ROOT / ".env"
@@ -63,7 +62,7 @@ def load_config():
 
 
 def create_app():
-    from fme.web import auth, buying, feedback, forms, kitchen, pages  # noqa: F401 (some only add routes)
+    from fme.web import auth, buying, feedback, forms, kitchen, pages, portal, team  # noqa: F401 (some only add routes)
 
     app = Flask(__name__, static_folder=ROOT / "static", static_url_path="/static")
     auth.public(app.view_functions["static"])
@@ -71,6 +70,7 @@ def create_app():
     app.extensions["engine"] = make_engine()
     # Counts are kept in memory, so limits only hold with one server process.
     app.extensions["rate_limiter"] = Limiter(get_remote_address, app=app, storage_uri="memory://")
+    app.before_request(team.allow_uploads)  # before CSRFProtect, which reads the form
     CSRFProtect(app)
     auth.init_app(app)
     app.register_blueprint(auth.bp)
@@ -81,10 +81,12 @@ def create_app():
     def add_navigation():
         if not current_user.is_authenticated:
             return {}
-        return {**nav_for(current_user.role), "waiting": WAITING}
+        return {**nav_for(current_user.role), "waiting": team.badges()}
 
     @app.errorhandler(HTTPException)
     def show_error(error):
+        if "db" in g:
+            g.db.rollback()  # the page still looks up its badges
         return render_template("error.html", error=error), error.code
 
     @app.after_request

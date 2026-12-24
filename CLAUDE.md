@@ -24,7 +24,7 @@ python -m fme.seed                                   # create the Pizzo demo sho
 cp .env.example .env                                 # then fill in SECRET_KEY; for local http set COOKIE_SECURE=false
 python -m fme.set_password maria@pizzo.example       # set a manager's password; needed after every --reset
 flask --app fme.web run -p 5001                      # v2 web app at http://127.0.0.1:5001
-alembic revision --autogenerate --rev-id 0005 -m "what changed"   # after editing fme/models.py; review the result
+alembic revision --autogenerate --rev-id 0006 -m "what changed"   # after editing fme/models.py; review the result
 
 pytest                                               # all tests
 pytest tests/test_costing.py::test_cost_table        # one test
@@ -49,10 +49,10 @@ async with Client(server.mcp) as c:
 
 ## v2: `fme/`
 
-v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.md`. Phases A (models, scoping, costing, seed data), B (login, roles, invites, password resets, audit log), C (web app shell) and D (pizza core) are in place. Nothing in v1 uses `fme/` yet.
+v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.md`. Phases A (models, scoping, costing, seed data), B (login, roles, invites, password resets, audit log), C (web app shell), D (pizza core) and E (staff and scheduling) are in place. Nothing in v1 uses `fme/` yet.
 
 - **Restaurant scoping (`fme/db.py`):** app code must use `shop_session(engine, restaurant_id)`. It filters every ORM read, update and delete, fills in `restaurant_id` on new rows, and raises `ScopeError` for raw SQL, Core and bulk statements it can't filter. Don't work around it with `session.connection()`. `admin_session` is unfiltered and only for work that spans restaurants.
-- **New tables** inherit `ShopOwned` and list their foreign keys in `links`, which adds `restaurant_id` to each key so rows can't point at another shop. `settings` is the only shared table and holds global rules such as NY labor law; per-shop values (tax rate, time zone, wage region) go in `restaurant_settings`. A tax rate with no `sales_tax_confirmed_at` is a placeholder.
+- **New tables** inherit `ShopOwned` and list their foreign keys in `links`, which adds `restaurant_id` to each key so rows can't point at another shop. `settings` is the only shared table and holds global rules such as NY labor law; per-shop values (tax rate, time zone, wage region) go in `restaurant_settings`. Only `admin_session` or a migration can write to `settings`. A tax rate with no `sales_tax_confirmed_at` is a placeholder.
 - **Relationships are view-only.** Set the `*_id` columns yourself, and flush a parent before adding its children. `Deal.items` is JSON, so the database doesn't check its menu item ids.
 - **Money (`fme/costing.py`):** integer cents in the database, `Decimal` in calculations, never floats. Round only the final total, half-up. Work from pack price ÷ pack size, not a rounded unit cost: a rounded sauce price makes a medium pepperoni $2.57 instead of $2.56.
 - **Flour is 60% of a dough ball's weight** (`FLOUR_SHARE`). The cost table in `V2_PLAN.md` depends on it.
@@ -60,7 +60,7 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 ### Pizza core (Phase D)
 
 - **Logic lives in `fme/`** (`forecast`, `dough`, `inventory`, `orders`, `bills`, `complaints`, `goals`), takes a session and `today`, and never commits. Views in `fme/web/` (`kitchen.py`, `buying.py`, `feedback.py`) read the form, call it and commit.
-- **Dates:** get today from `shop_today()` in `fme/shop.py`, which uses the shop's time zone, not `date.today()`. Complaint times are stored in UTC.
+- **Dates:** get today from `shop_today()` in `fme/shop.py`, which uses the shop's time zone, not `date.today()`. Compare stored times with `now_utc()` from the same file. Complaint and shift times are stored in UTC.
 - **Mistakes a user can fix** raise `Problem`; `@forms.or_show(page)` rolls back and shows the page again with a 400.
 - **Forecast** is the average of the last 4 same weekdays, skipping event and deal days, and gives no number with fewer than 4. Coming events don't change it until Phase F.
 - **Counts are taken after closing**, so a count includes that day's sales and deliveries. On hand = last count + received - expected use since: flour from dough made, everything else from pies sold.
@@ -70,13 +70,29 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 - **Never use `//` to round a `Decimal`:** it truncates toward zero. Use `round_up()`.
 - Tests use the `quiet` fixture (recipes and prices, no activity) for known answers, and `nine_am` to fix the time.
 
+### Staff and scheduling (Phase E)
+
+- **Logic:** `staff` (profiles, availability, deactivating, documents), `schedule` (weeks, shifts, publishing, covers), `ny_rules` (warnings), `pay` (hours, estimated pay, sick leave), `requests` and `notifications`. Views are in `fme/web/team.py` (manager) and `portal.py` (staff).
+- **NY rules** are JSON rows in `settings` with start dates. To change one, add a row with a later date in a migration, and to `RULES` for new databases. `RULES` holds one row per key, so it needs a small change first. The rules warn and never block.
+- **Rules use the shop's clock**, so they work on `Block`s, made from a shift by `block()`. Lengths come from UTC, which keeps clock changes right.
+- **Hours come from published shifts that have ended**; there is no time clock. `sent_home_at` records leaving early. Breaks are unpaid.
+- **No hourly wage means salaried**, which only managers can be: no pay estimate, and only meal break and minor warnings.
+- **Pay estimates use today's wage**, also for past weeks. No wage history is kept outside the audit log.
+- **A shift with no person** is open, or "needs cover" when `called_out_id` is set.
+- **Change shifts only through `schedule.py`**: it notifies people, closes swaps and settles sick calls. Staff see published weeks only.
+- **Sick calls** take effect at once and can't be denied. Swaps need the coworker's yes, then the manager's.
+- **Portal views** use `@staff_view`, which passes the person's own profile. Check that a row belongs to that profile, because `forms.find` only checks the shop.
+- **Documents** are stored in the database, unencrypted, and always sent as downloads. Only the upload route may exceed the app's 64 KB form limit.
+- **Template name `waiting`** is the badge counts on every page, so don't pass a value with that name.
+- Tests build shifts with `add_shift()` from `conftest.py`.
+
 ### v2 web app: `fme/web/`
 
 - **Every page needs a login** unless its view is marked `@public`. Give every manager page `@role_required("manager")`. `tests/test_roles.py` checks all routes and fails if staff can open a page that isn't on its lists.
-- **Sections (`nav.py`):** one list drives the sidebar, the phone tabs and the More page. A section with a `phase` gets a placeholder page automatically; to build the real page, add its view to `pages.py` and remove `phase`. New staff sections also go in `STAFF_ONLY` in `tests/test_roles.py`.
+- **Sections (`nav.py`):** one list drives the sidebar, the phone tabs and the More page. A section with a `phase` gets a placeholder page automatically; to build the real page, add its view to a module in `fme/web/` and remove `phase`. New staff sections also go in `STAFF_ONLY` in `tests/test_roles.py`.
 - **Templates:** signed-in pages extend `app.html`; signed-out pages extend `base.html`. Shared styles are in `static/css/app.css`; `login.css` and `today.css` are for one page each. v1 uses `static/style.css` and `static/dashboard.js`.
 - **`static/` is public**, so nothing private goes there. The login page is public too: its morning brief is fixed example text and must never show real shop data.
-- **Today** is built by `today_data.py`. Working now, Deal live and the Requests badge still come from `sample_data.py`; keep their "Sample" labels and the note until they're real.
+- **Today** is built by `today_data.py`. Deal live still comes from `sample_data.py`; keep its "Sample" label and the note until it's real.
 - **Database access in a view:** use `g.db`, a `shop_session` for the logged-in user's restaurant. Only `find_user` and `find_token` in `fme/security.py` search across restaurants, because login and links don't know the restaurant yet.
 - **Forms** need the hidden `csrf_token` field.
 - **Passwords:** change them only through `set_password()`, which also ends the user's sessions and cancels their unused links.

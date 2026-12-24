@@ -1,12 +1,17 @@
 """Every route is checked, so a new page must be added to a list here to be open to anyone but managers."""
 from conftest import END_DATE, MANAGER, STAFF
 from fme.db import admin_session
-from fme.models import Bill, Complaint, DoughBatch, Order, Supplier, utcnow
+from fme.models import (
+    Bill, Complaint, Document, DoughBatch, Order, Request, Schedule, Shift, StaffProfile, Supplier, utcnow,
+)
 
 PUBLIC = {"static", "auth.login", "auth.forgot_password", "auth.accept_invite", "auth.reset_password"}
 ANY_USER = {"pages.home", "pages.more", "auth.logout"}
 STAFF_ONLY = {"pages.my_shifts", "pages.availability", "pages.my_requests", "pages.my_hours",
-              "pages.documents", "pages.notifications", "pages.log_complaint", "pages.staff_complaint"}
+              "pages.documents", "pages.notifications", "pages.log_complaint", "pages.staff_complaint",
+              "pages.save_availability", "pages.call_in_sick", "pages.ask_time_off", "pages.ask_swap",
+              "pages.ask_pay_advance", "pages.answer_swap", "pages.cancel_request", "pages.my_document",
+              "pages.read_notifications"}
 
 
 def visits(app, skip):
@@ -33,6 +38,13 @@ def test_staff_are_blocked_from_manager_pages(app, log_in):
     assert {endpoint for endpoint, *_ in checked} >= {"pages.today", "pages.staff", "pages.invite", "pages.staff_link"}
     for endpoint, method, path in checked:
         assert sam.open(path, method=method).status_code == 403, endpoint
+
+
+def test_managers_are_blocked_from_staff_pages(app, log_in):
+    maria = log_in(MANAGER)
+    for endpoint, method, path in visits(app, PUBLIC | ANY_USER):
+        if endpoint in STAFF_ONLY:
+            assert maria.open(path, method=method).status_code == 403, endpoint
 
 
 def test_managers_reach_their_pages(log_in):
@@ -67,3 +79,33 @@ def test_another_shops_rows_are_not_found(engine, log_in, other_shop):
     assert maria.post("/orders", data={"supplier_id": supplier_id}).status_code == 400
     assert "Theirs" not in maria.get("/orders").text + maria.get("/bills").text
     assert "Their complaint" not in maria.get("/complaints").text
+
+
+def test_another_shops_staff_records_are_not_found(engine, log_in, other_shop):
+    shop, _, their_user = other_shop
+    with admin_session(engine) as session:
+        profile = StaffProfile(restaurant_id=shop, user_id=their_user, job="oven", hourly_wage_cents=1800,
+                               hired_on=END_DATE)
+        week = Schedule(restaurant_id=shop, week_start=END_DATE)
+        session.add_all([profile, week])
+        session.flush()
+        shift = Shift(restaurant_id=shop, schedule_id=week.id, job="oven", starts_at=utcnow(), ends_at=utcnow())
+        ask = Request(restaurant_id=shop, staff_profile_id=profile.id, coworker_id=profile.id, kind="swap")
+        file = Document(restaurant_id=shop, staff_profile_id=profile.id, name="Theirs", content_type="image/png",
+                        content=b"x")
+        session.add_all([shift, ask, file])
+        session.commit()
+        profile_id, shift_id, ask_id, file_id = profile.id, shift.id, ask.id, file.id
+    maria, sam = log_in(MANAGER), log_in(STAFF)
+    for path in (f"/staff/{their_user}", f"/staff/documents/{file_id}", f"/schedule/shifts/{shift_id}"):
+        assert maria.get(path).status_code == 404, path
+    person = {"staff_profile_id": profile_id}
+    for path in (f"/staff/{their_user}", f"/staff/{their_user}/deactivate", f"/staff/{their_user}/documents",
+                 f"/staff/documents/{file_id}/delete", f"/schedule/shifts/{shift_id}/delete",
+                 f"/schedule/shifts/{shift_id}/sent-home", f"/schedule/shifts/{shift_id}/cover"):
+        assert maria.post(path, data={**person, "name": "x"}).status_code == 404, path
+    assert maria.post(f"/requests/{ask_id}", data={"answer": "approve"}).status_code == 404
+    assert maria.post("/schedule/shifts/new", data=person).status_code == 400
+    assert sam.get(f"/documents/{file_id}").status_code == 404
+    for path in (f"/my-requests/{ask_id}/answer", f"/my-requests/{ask_id}/cancel"):
+        assert sam.post(path).status_code == 404, path

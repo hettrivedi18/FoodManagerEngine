@@ -8,7 +8,9 @@ from sqlalchemy import func, select
 from conftest import END_DATE
 from fme.db import admin_session, shop_session
 from fme.inventory import cheese_check
-from fme.models import DailySale, Deal, Event, Ingredient, MenuItem, Restaurant, StaffProfile, User
+from fme.models import (
+    DailySale, Deal, Event, Ingredient, MenuItem, Request, Restaurant, Schedule, StaffProfile, User,
+)
 from fme.seed import seed
 
 
@@ -102,3 +104,13 @@ def test_a_failed_reset_changes_nothing(engine, pizzo, monkeypatch):
     with pytest.raises(ValueError):
         seed(engine, END_DATE, reset=True)
     assert daily_totals(engine, pizzo) == before
+
+
+@pytest.mark.parametrize("days", range(7))
+def test_shifts_and_requests_for_any_day_of_the_week(engine, days):
+    shop = seed(engine, END_DATE + timedelta(days=days))
+    with shop_session(engine, shop) as session:
+        assert sorted(session.scalars(select(Schedule.status))) == ["draft"] + ["published"] * 5
+        kinds = set(session.scalars(select(Request.kind)))
+        assert kinds >= {"time_off", "pay_advance"}
+        assert ("sick" in kinds) == (days != 4)  # today is Sunday: no shifts left this week

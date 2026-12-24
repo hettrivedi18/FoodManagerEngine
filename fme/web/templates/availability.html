@@ -1,0 +1,20 @@
+{% extends "app.html" %}
+{% block title %}Availability{% endblock %}
+{% block content %}
+<div class="stack">
+  <section class="panel">
+    <p class="sub">Tell your manager when you can usually work. For days off, send a time off request instead.</p>
+    <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% for name in weekdays %}{% set n = loop.index0 %}{% set row = saved.get(n) %}
+      {% set choice = request.form.get("can_%d" % n, "all" if not saved or (row and row.starts is not none and row.starts == row.ends) else "some" if row and row.starts is not none else "no") %}
+      {% set some = row and row.starts is not none and row.starts != row.ends %}
+      <fieldset class="inline"><legend>{{ name }}</legend>
+        <div><label for="can_{{ n }}">I can work</label><select id="can_{{ n }}" name="can_{{ n }}">{% for value, label in (("all", "Any time"), ("some", "Between"), ("no", "Not this day")) %}<option value="{{ value }}"{{ " selected" if value == choice }}>{{ label }}</option>{% endfor %}</select></div>
+        <div class="between"><label for="starts_{{ n }}">From</label><input class="wide" id="starts_{{ n }}" name="starts_{{ n }}" type="time" value="{{ request.form.get('starts_%d' % n, row.starts.strftime('%H:%M') if some else '') }}"></div>
+        <div class="between"><label for="ends_{{ n }}">Until</label><input class="wide" id="ends_{{ n }}" name="ends_{{ n }}" type="time" value="{{ request.form.get('ends_%d' % n, row.ends.strftime('%H:%M') if some else '') }}"></div>
+      </fieldset>{% endfor %}
+      <button class="act primary">Save availability</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

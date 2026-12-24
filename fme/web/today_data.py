@@ -11,7 +11,8 @@ from fme.forecast import forecast
 from fme.goals import results
 from fme.inventory import cheese_check, shortages
 from fme.models import DailySale, Event
-from fme.shop import shop_now
+from fme.schedule import JOB_LABELS, working_now
+from fme.shop import now_utc, shop_now, show_clock, to_local
 from fme.web.forms import show_day, show_quantity
 
 SOLD_DAYS, COMING_DAYS = 6, 4
@@ -30,7 +31,16 @@ def today(session):
         "yesterday": show_day(day - timedelta(days=1)),
         "sales": sales_chart(session, day),
         "cheese": cheese_check(session, day),
+        "crew": crew(session),
     }
+
+
+def crew(session):
+    """Who is on shift now, from the published schedule."""
+    return [{"name": name, "job": JOB_LABELS[shift.job],
+             "time": f"{show_clock(to_local(session, shift.starts_at))} – "
+                     f"{show_clock(to_local(session, shift.ends_at))}"}
+            for name, shift in working_now(session, now_utc())]
 
 
 def brief(session, day, plan):

@@ -8,9 +8,11 @@ from sqlalchemy import delete, select
 
 from fme.db import admin_session, make_engine, shop_session
 from fme.models import (
-    Base, Bill, BillLine, Complaint, DailySale, Deal, DoughBatch, Event, Goal, Ingredient,
-    InventoryCount, MenuItem, Order, OrderLine, Restaurant, User, utcnow,
+    Availability, Base, Bill, BillLine, Complaint, DailySale, Deal, DoughBatch, Event, Goal, Ingredient,
+    InventoryCount, MenuItem, Notification, Order, OrderLine, Request, Restaurant, Schedule, Shift,
+    StaffProfile, User, utcnow,
 )
+from fme.schedule import ensure_week, monday_of, save_shift
 from fme.security import find_user, set_password
 from fme.seed import seed
 from fme.web import create_app
@@ -135,9 +137,9 @@ def nine_am(monkeypatch):
 
 @pytest.fixture
 def quiet(engine, pizzo):
-    """A session on Pizzo with its recipes and prices, but no sales, stock, orders or events yet."""
+    """A session on Pizzo with its recipes and prices, but no sales, stock, orders, events or shifts yet."""
     with shop_session(engine, pizzo) as session:
-        for model in (BillLine, Bill, OrderLine, Order, DailySale, InventoryCount, DoughBatch, Complaint, Goal,
+        for model in (Request, Shift, Schedule, Availability, Notification, BillLine, Bill, OrderLine, Order, DailySale, InventoryCount, DoughBatch, Complaint, Goal,
                       Event, Deal):
             session.execute(delete(model))
         session.commit()
@@ -160,3 +162,34 @@ def add_count(session, day, name, quantity):
     session.add(InventoryCount(ingredient_id=named(session, Ingredient, name).id, counted_on=day,
                                quantity=Decimal(str(quantity))))
     session.flush()
+
+
+# ---------- Staff ----------
+
+NEXT_MONDAY = date(2026, 12, 28)
+
+
+def staff(session, first_name):
+    """Someone's profile, like staff(session, "Dee")."""
+    return session.scalar(select(StaffProfile).join(User, User.id == StaffProfile.user_id)
+                          .where(User.name.like(f"{first_name} %")))
+
+
+def add_shift(session, name, day, starts, ends, rest=0, job=None, publish=True):
+    """add_shift(session, "Dee", day, "14:00", "22:00", rest=45). No name means an open shift."""
+    profile = staff(session, name) if name else None
+    shift = save_shift(session, None, profile, job or (profile.job if profile else "oven"), day,
+                       clock_time(starts), clock_time(ends), rest, None, datetime(2026, 12, 23, 14, 0))
+    if publish:
+        ensure_week(session, monday_of(day)).status = "published"
+    session.flush()
+    return shift
+
+
+def clock_time(text):
+    return datetime.strptime(text, "%H:%M").time()
+
+
+def messages(session, first_name):
+    return session.scalars(select(Notification.message).where(
+        Notification.user_id == staff(session, first_name).user_id).order_by(Notification.id)).all()

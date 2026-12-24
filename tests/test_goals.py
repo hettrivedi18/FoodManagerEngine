@@ -1,14 +1,16 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 import pytest
 
-from conftest import MANAGER, TODAY, add_sales
+from conftest import MANAGER, TODAY, add_sales, add_shift
 from fme.goals import food_cost_percent, results, sales_dollars, set_goal, sold, waste_dollars
 from fme.models import DoughBatch
+from fme.pay import labor_cost
 from fme.shop import Problem
 
 YESTERDAY = TODAY - timedelta(days=1)
+NOW = datetime(2026, 12, 23, 14, 0)
 
 
 def result(session, metric, target, period="day"):
@@ -49,6 +51,20 @@ def test_12_tossed_large_balls_cost_5_35(quiet):
 def test_no_value_is_neither_hit_nor_missed(quiet):
     assert (result(quiet, "sales", "2000").hit, result(quiet, "sales", "2000").why) == (None, "No sales entered")
     assert result(quiet, "labor_cost_pct", "28").hit is None
+
+
+def test_labor_cost_counts_hourly_staff_and_their_overtime(quiet):
+    add_sales(quiet, YESTERDAY, large_cheese=100)  # $1,799.00
+    add_shift(quiet, "Dee", YESTERDAY, "14:00", "22:00", rest=45)    # 7.25 h at $18.00 = $130.50
+    add_shift(quiet, "Maria", YESTERDAY, "10:00", "17:00", rest=30)  # salaried
+    assert labor_cost(quiet, YESTERDAY, YESTERDAY, NOW) == Decimal("130.50")
+    assert result(quiet, "labor_cost_pct", "28").value == Decimal("7.3")
+    last_week = TODAY - timedelta(days=9)  # Monday, Dec 14
+    for days in range(5):
+        add_shift(quiet, "Sam", last_week + timedelta(days=days), "08:00", "17:00")  # 45 h at $19.00
+    friday = last_week + timedelta(days=4)
+    assert labor_cost(quiet, last_week, friday, NOW) == Decimal("902.50")
+    assert labor_cost(quiet, friday, friday, NOW) == Decimal("218.50")  # 4 h + 5 h overtime
 
 
 def test_impossible_goals(quiet):

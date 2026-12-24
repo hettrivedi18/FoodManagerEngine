@@ -1,12 +1,14 @@
+import json
 from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect
+from sqlalchemy import inspect, select
 
 from conftest import END_DATE
-from fme.db import make_engine
-from fme.models import Base
+from fme.db import admin_session, make_engine
+from fme.models import Base, Setting
+from fme.ny_rules import RULES
 from fme.seed import seed
 
 CONFIG = Path(__file__).parent.parent / "alembic.ini"
@@ -35,6 +37,9 @@ def test_migration_matches_models(tmp_path):
     Base.metadata.create_all(fresh)
     assert constraints(migrated) == constraints(fresh)
     seed(migrated, END_DATE)
+    with admin_session(migrated) as session:  # the migration's rules are the code's, and seeding adds no copies
+        saved = [(row.key, row.effective_on, json.loads(row.value)) for row in session.scalars(select(Setting))]
+    assert sorted(saved) == sorted((key, start, value) for key, (start, value) in RULES.items())
 
     command.downgrade(config, "base")
     assert set(inspect(migrated).get_table_names()) == {"alembic_version"}

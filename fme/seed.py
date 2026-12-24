@@ -15,10 +15,13 @@ from fme.costing import CHEESE, FLOUR, FLOUR_SHARE, YEAST
 from fme.db import admin_session, make_engine, shop_session
 from fme.inventory import find_ingredient, packs_to_order, recipe_use
 from fme.models import (
-    Base, Bill, BillLine, Complaint, DailySale, Deal, DoughBatch, Event, Goal, Ingredient,
+    Availability, Base, Bill, BillLine, Complaint, DailySale, Deal, DoughBatch, Event, Goal, Ingredient,
     InventoryCount, MenuItem, Order, OrderLine, PriceHistory, Recipe, RecipeLine, Restaurant,
-    RestaurantSettings, ShopOwned, StaffProfile, Supplier, User,
+    RestaurantSettings, Schedule, Shift, ShopOwned, StaffProfile, Supplier, User,
 )
+from fme.ny_rules import install
+from fme.requests import ask_pay_advance, ask_time_off, call_in_sick
+from fme.schedule import monday_of
 from fme.shop import to_utc
 
 SLUG = "pizzo"
@@ -31,13 +34,36 @@ SUPER_BOWL_BLOCK = (date(2026, 2, 2), date(2026, 2, 15))
 # Placeholder: Erie County, NY rate. Left unconfirmed so the manager must check it.
 PLACEHOLDER_TAX_RATE = Decimal("0.0875")
 
-STAFF = [  # name, job, hourly wage in cents
+MANAGER = "Maria Russo"
+STAFF = [  # name, job, hourly wage in cents. Priya is 17.
     ("Sam Rivera", "dough_maker", 1900),
     ("Jo Kowalski", "pizza_maker", 1850),
     ("Dee Carter", "oven", 1800),
     ("Priya Nair", "cashier", 1650),
     ("Marcus Lee", "driver", 1650),
     ("Ana Lopez", "dishwasher", 1600),
+]
+MINORS = {"Priya Nair"}
+
+PAST_WEEKS = 4
+SHIFTS = [  # name, weekdays (0 = Monday), start hour, end hour, unpaid break in minutes
+    ("Maria Russo", (0, 1, 2, 4, 5), 10, 17, 30),
+    ("Sam Rivera", (1, 2, 3, 4, 5), 8, 14, 0),
+    ("Jo Kowalski", (2, 3, 4, 5, 6), 15, 22, 45),
+    ("Dee Carter", (1, 3, 4, 5, 6), 14, 22, 45),
+    ("Priya Nair", (1, 3), 17, 21, 0),
+    ("Priya Nair", (4,), 16, 22, 0),
+    ("Priya Nair", (5,), 12, 20, 30),
+    ("Marcus Lee", (2, 3, 4, 5, 6), 16, 22, 0),
+    ("Ana Lopez", (3, 4, 5, 6), 17, 22, 0),
+]
+# Only in next week's draft: overtime for Marcus, a long day for Ana, and an open shift.
+NEXT_WEEK = [("Marcus Lee", (0, 1), 16, 22, 0), ("Ana Lopez", (4,), 10, 14, 0), (None, (5,), 17, 22, 0)]
+AVAILABILITY = [  # name, weekdays, first and last hour. The others haven't set theirs.
+    ("Sam Rivera", (1, 2, 3, 4, 5), 8, 22),
+    ("Jo Kowalski", (2, 3, 4, 5, 6), 12, 23),
+    ("Priya Nair", (1, 3, 4), 16, 22),
+    ("Priya Nair", (5, 6), 10, 22),
 ]
 
 INGREDIENTS = [  # name, unit, pack label, pack size, pack price in cents
@@ -145,11 +171,14 @@ def _fill(session, end_date):
     save(RestaurantSettings(
         sales_tax_rate=PLACEHOLDER_TAX_RATE, time_zone="America/New_York", wage_region="upstate",
     ))
-    save(User(email="maria@pizzo.example", name="Maria Russo", role="manager"))
+    maria = User(email="maria@pizzo.example", name=MANAGER, role="manager")
+    save(maria)
+    save(StaffProfile(user_id=maria.id, job="pizza_maker", hourly_wage_cents=None, hired_on=days[0]))
     for name, job, wage in STAFF:
         user = User(email=f"{name.split()[0].lower()}@pizzo.example", name=name, role="staff")
         save(user)
-        save(StaffProfile(user_id=user.id, job=job, hourly_wage_cents=wage, hired_on=days[0]))
+        save(StaffProfile(user_id=user.id, job=job, hourly_wage_cents=wage, hired_on=days[0],
+                          minor=name in MINORS))
 
     stock = {}
     for name, unit, label, size, price in INGREDIENTS:
@@ -197,6 +226,7 @@ def _fill(session, end_date):
     ))
 
     _fill_kitchen(session, end_date, stock, save)
+    _fill_schedule(session, end_date + timedelta(days=1), save)
 
 
 def _fill_kitchen(session, end_date, stock, save):
@@ -262,11 +292,51 @@ def _fill_kitchen(session, end_date, stock, save):
     save(*(Goal(metric=metric, period=period, target=Decimal(target)) for metric, period, target in GOALS))
 
 
+def _fill_schedule(session, today, save):
+    """Published shifts up to this week, next week's draft, and three requests waiting."""
+    staff = {user.name: profile for profile, user in session.execute(
+        select(StaffProfile, User).join(User, User.id == StaffProfile.user_id))}
+    save(*(Availability(staff_profile_id=staff[name].id, weekday=weekday,
+                        starts=time(hours[0]) if hours else None, ends=time(hours[1]) if hours else None)
+           for name in dict.fromkeys(name for name, *_ in AVAILABILITY) for weekday in range(7)
+           for hours in [next(((first, last) for who, weekdays, first, last in AVAILABILITY
+                               if who == name and weekday in weekdays), None)]))
+
+    this_week, shifts = monday_of(today), {}
+    for number in range(-PAST_WEEKS, 2):
+        monday = this_week + timedelta(weeks=number)
+        week = [monday + timedelta(days=n) for n in range(7)]
+        schedule = Schedule(
+            week_start=monday, status="draft" if number == 1 else "published",
+            published_at=None if number == 1 else to_utc(session, datetime.combine(monday - timedelta(days=4), time(12))),
+            school_out=any((day.month, day.day) in ((12, 25), (1, 1)) for day in week))
+        save(schedule)
+        for name, weekdays, first, last, rest in SHIFTS + (NEXT_WEEK if number == 1 else []):
+            for weekday in weekdays:
+                shifts[name, week[weekday], first] = shift = Shift(
+                    schedule_id=schedule.id, staff_profile_id=staff[name].id if name else None,
+                    job=staff[name].job if name else "driver", break_minutes=rest,
+                    starts_at=to_utc(session, datetime.combine(week[weekday], time(first))),
+                    ends_at=to_utc(session, datetime.combine(week[weekday], time(last))))
+                save(shift)
+
+    # Dee calls in sick for their next published shift, if this week has one left.
+    dee, now = staff["Dee Carter"], to_utc(session, datetime.combine(today, time(8)))
+    coming = [shift for (name, day, _), shift in shifts.items()
+              if name == "Dee Carter" and today < day < this_week + timedelta(days=7)]
+    if coming:
+        call_in_sick(session, dee, coming[0], "Fever.", now)
+    away = this_week + timedelta(days=16)
+    ask_time_off(session, staff["Jo Kowalski"], away, away + timedelta(days=2), "Family visit.", today)
+    ask_pay_advance(session, staff["Marcus Lee"], 10_000, "Car repair.")
+
+
 def seed(engine, end_date=None, reset=False):
     """Create Pizzo and return its id. All or nothing: an error changes nothing."""
     end_date = end_date or date.today() - timedelta(days=1)
     with engine.begin() as connection:
         with admin_session(connection) as admin:
+            install(admin)
             shop = admin.scalar(select(Restaurant).where(Restaurant.slug == SLUG))
             if shop and not reset:
                 raise SystemExit("Pizzo already exists. Use --reset to replace all of its data.")

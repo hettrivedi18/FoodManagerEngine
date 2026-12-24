@@ -1,0 +1,38 @@
+{% extends "app.html" %}
+{% block title %}{{ "Shift" if shift else "Add a shift" }}{% endblock %}
+{% block content %}
+<div class="stack">
+  {% if shift and not shift.staff_profile_id %}
+  <section class="panel" aria-labelledby="cover-h">
+    <div class="head"><div><h2 id="cover-h">{{ "Needs cover" if called_out else "Open shift" }}</h2><p class="sub">{% if called_out %}{{ called_out.user.name }} called in sick. {% endif %}These people are free and stay at 40 hours or less.</p></div></div>
+    <ul class="rows">{% for person in covers %}
+      <li><div><b>{{ person.profile.user.name }}</b><small>{{ jobs[person.profile.job] }}{% if not person.same_job %} (different job){% endif %} · {{ person.minutes | hours }} hours with this shift{% if not person.asked %} · availability not set{% endif %}</small>
+          {% for warning in person.warnings %}<span class="status warn"><span aria-hidden="true">!</span> {{ warning.rule }}</span><small>{{ warning.text }}</small>{% endfor %}</div>
+        <form method="post" action="{{ url_for('pages.cover_shift', shift_id=shift.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="staff_profile_id" value="{{ person.profile.id }}"><button class="act primary">Give shift<span class="visually-hidden"> to {{ person.profile.user.name }}</span></button></form></li>
+      {% else %}<li>Nobody is free without going over 40 hours. You can still choose someone below.</li>{% endfor %}</ul>
+  </section>{% endif %}
+  <section class="panel" aria-labelledby="shift-h">
+    <div class="head"><h2 id="shift-h">{{ "Change shift" if shift else "New shift" }}</h2><a class="link" href="{{ url_for('pages.schedule', week=values.day) }}">Back to schedule</a></div>
+    <form method="post" action="{{ url_for('pages.shift', shift_id=shift.id) if shift else url_for('pages.new_shift') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="staff_profile_id">Who</label><select id="staff_profile_id" name="staff_profile_id"><option value="">Nobody yet (open shift)</option>{% for profile, user in people %}<option value="{{ profile.id }}"{{ " selected" if values.staff_profile_id | string == profile.id | string }}>{{ user.name }} · {{ jobs[profile.job] }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="job">Job</label><select id="job" name="job" required><option value="">Choose a job</option>{% for value, label in jobs.items() %}<option value="{{ value }}"{{ " selected" if value == values.job }}>{{ label }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="day">Day</label><input id="day" name="day" type="date" value="{{ values.day }}" required></div>
+      <div class="field"><label for="starts">Starts</label><input id="starts" name="starts" type="time" value="{{ values.starts }}" required></div>
+      <div class="field"><label for="ends">Ends (at or before the start means the next day)</label><input id="ends" name="ends" type="time" value="{{ values.ends }}" required></div>
+      <div class="field"><label for="break_minutes">Unpaid break (minutes)</label><input id="break_minutes" name="break_minutes" inputmode="numeric" value="{{ values.break_minutes }}"></div>
+      <button class="act primary">Save shift</button>
+    </form>
+    <p class="sub">Rule warnings show on the schedule after you save. {{ note }}</p>
+  </section>
+  {% if started and shift.staff_profile_id %}
+  <section class="panel" aria-labelledby="home-h">
+    <div class="head"><div><h2 id="home-h">Sent home early?</h2><p class="sub">{% if shown.left %}Left at {{ shown.left | clock }}. {% endif %}Someone sent home early may be owed call-in pay.</p></div></div>
+    <form class="inline" method="post" action="{{ url_for('pages.sent_home', shift_id=shift.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div><label for="left_at">Left at</label><input id="left_at" class="wide" name="left_at" type="time" required></div>
+      <div><label for="break_taken">Break taken (minutes)</label><input id="break_taken" name="break_taken" inputmode="numeric" value="0"></div>
+      <button class="act">Save</button></form>
+  </section>{% endif %}
+  {% if shift %}<section class="panel"><details><summary>Delete this shift</summary><p>It can't be undone.</p>
+    <form method="post" action="{{ url_for('pages.delete_shift', shift_id=shift.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act danger">Yes, delete</button></form></details></section>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "app.html" %}
+{% block title %}Requests{% endblock %}
+{% block content %}
+<div class="stack">
+  <section class="panel" aria-labelledby="wait-h">
+    <div class="head"><h2 id="wait-h">Waiting for you</h2></div>
+    <ul class="rows">{% for ask, name in pending %}
+      <li class="ask-row"><div><b>{{ name }}</b> · {{ summary(ask) }}{% if ask.kind == "swap" %}<br>{{ names[ask.coworker_id] }} agreed to take it.{% endif %}{% if ask.details %}<small>“{{ ask.details }}”</small>{% endif %}
+          {% if ask.kind == "sick" %}<small>Uses {{ ask.sick_minutes | hours }} hours of sick leave.</small>{% endif %}
+          {% if ask.kind == "pay_advance" %}<small>NY needs written repayment terms, signed before you give the money. This only records your answer.</small>{% endif %}</div>
+        {% if ask.kind == "sick" %}<div class="buttons">{% for person in covers.get(ask.id, []) %}
+          <form method="post" action="{{ url_for('pages.cover_shift', shift_id=ask.shift_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="staff_profile_id" value="{{ person.profile.id }}"><button class="act primary">Give to {{ person.profile.user.name.split()[0] }} ({{ person.minutes | hours }} h{% if person.warnings %}, {{ person.warnings | length }} warning{{ "s" if person.warnings | length != 1 }}{% endif %})</button></form>{% endfor %}
+          {% if ask.shift_id %}<a class="act" href="{{ url_for('pages.shift', shift_id=ask.shift_id) }}">See shift</a>{% endif %}
+          <form method="post" action="{{ url_for('pages.answer_request', request_id=ask.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act" name="answer" value="approve">Mark seen</button></form></div>
+        {% else %}<form class="buttons" method="post" action="{{ url_for('pages.answer_request', request_id=ask.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="act primary" name="answer" value="approve">Approve<span class="visually-hidden"> for {{ name }}</span></button><button class="act danger" name="answer" value="deny">Deny<span class="visually-hidden"> for {{ name }}</span></button></form>{% endif %}</li>
+      {% else %}<li>Nothing is waiting.</li>{% endfor %}</ul>
+  </section>
+  {% if with_coworker %}<section class="panel" aria-labelledby="swap-h">
+    <div class="head"><h2 id="swap-h">Waiting for a coworker</h2></div>
+    <ul class="rows">{% for ask, name in with_coworker %}<li><div><b>{{ name }}</b> · {{ summary(ask) }}<small>{{ names[ask.coworker_id] }} hasn't answered yet.</small></div></li>{% endfor %}</ul>
+  </section>{% endif %}
+  <section class="panel" aria-labelledby="done-h">
+    <div class="head"><h2 id="done-h">Answered</h2></div>
+    <ul class="rows">{% for ask, name in answered %}<li><div><b>{{ name }}</b> · {{ summary(ask) }}</div><span class="status {{ 'hit' if ask.status == 'approved' else 'miss' }}">{{ "Seen" if ask.kind == "sick" else ask.status | capitalize }}</span></li>
+      {% else %}<li>Nothing answered yet.</li>{% endfor %}</ul>
+  </section>
+</div>
+{% endblock %}

@@ -12,7 +12,7 @@
           <input id="{{ metric }}" name="{{ metric }}" inputmode="decimal" value="{{ request.form.get(metric, goal.target if goal else '') }}"></div>
         <div><label for="period_{{ metric }}">Per</label><select id="period_{{ metric }}" name="period_{{ metric }}">{% for value in ("day", "week") %}<option{{ " selected" if period == value }}>{{ value }}</option>{% endfor %}</select></div>
       </fieldset>{% endfor %}
-      <p class="sub">Food cost uses recipe costs at your latest prices. Dough waste is the cost of dough you tossed. Labor cost starts working with shifts, in Phase E.</p>
+      <p class="sub">Food cost uses recipe costs at your latest prices. Dough waste is the cost of dough you tossed. Labor cost is the estimated pay of hourly staff for published shifts, so salaried pay and payroll taxes aren't in it.</p>
       <button class="act primary">Save goals</button>
     </form>
   </section>

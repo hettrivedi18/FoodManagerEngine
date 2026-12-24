@@ -7,7 +7,8 @@ from sqlalchemy import select
 
 from fme.costing import dough_cost, exact_cost, round_half_up
 from fme.models import GOAL_METRICS, DailySale, DoughBatch, Goal, MenuItem, Recipe
-from fme.shop import Problem
+from fme.pay import labor_cost
+from fme.shop import Problem, now_utc
 
 LABELS = {"sales": "Sales", "food_cost_pct": "Food cost", "labor_cost_pct": "Labor cost", "waste": "Dough waste"}
 HIGHER_IS_BETTER = {"sales"}
@@ -80,7 +81,10 @@ def results(session, today):
             continue
         first = last if goal.period == "day" else today - timedelta(days=7)
         if metric == "labor_cost_pct":
-            found.append(Result(goal, None, "Needs shifts, coming in Phase E"))
+            cost = labor_cost(session, first, last, now_utc())
+            sales = sales_dollars(sold(session, first, last))
+            found.append(Result(goal, round_half_up(cost / sales * 100, 1)) if sales and cost is not None else
+                         Result(goal, None, "No sales entered" if not sales else "No published shifts"))
         elif metric == "waste":
             found.append(Result(goal, waste_dollars(session, first, last)))
         else:

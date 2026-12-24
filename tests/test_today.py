@@ -1,12 +1,15 @@
 """Today shows what the logic works out from the shop's data, and labels what is still a sample."""
 import re
+from datetime import datetime
 
 import pytest
+from sqlalchemy import select
 
 from conftest import MANAGER, PASSWORD, TODAY
 from fme.db import admin_session, shop_session
 from fme.dough import dough_plan
-from fme.models import User
+from fme.models import Request, Schedule, User
+from fme.schedule import working_now
 from fme.security import set_password
 
 
@@ -38,8 +41,25 @@ def test_the_brief(board):
     assert "called in sick" not in board
 
 
-def test_samples_are_labeled(board):
-    assert "Working now Sample" in board and "Deal live Sample" in board and "Requests 2 sample" in board
+def test_only_the_deal_is_still_a_sample(board):
+    assert "Deal live Sample" in board and board.count("Sample") == 2  # the label and the note
+
+
+def test_working_now_and_the_requests_badge_are_real(board, engine, pizzo, log_in):
+    assert "Working now 1 on shift Schedule SA Sam Rivera Dough 8 AM – 2 PM" in board
+    assert "Requests 3 waiting" in board  # Dee's sick call, Jo's time off, Marcus's pay advance
+    with shop_session(engine, pizzo) as session:
+        for shift, _ in [(shift, name) for name, shift in working_now(session, datetime(2026, 12, 23, 14, 0))]:
+            session.get(Schedule, shift.schedule_id).status = "draft"
+        for request in session.scalars(select(Request)):
+            request.status = "approved"
+        session.commit()
+    page = plain(log_in(MANAGER).get("/today").text)
+    assert "Nobody is on shift right now." in page and "waiting Deals" not in page
+
+
+def test_the_labor_goal_has_a_number(board):
+    assert "Labor cost" in board and "Phase E" not in board
 
 
 def test_add_to_order_takes_two_taps(log_in, nine_am):
@@ -59,6 +79,6 @@ def test_a_new_shop_opens_every_page(app, engine, other_shop, log_in):
         session.commit()
     boss = log_in("manager@other.example")
     for path in ("/today", "/dough", "/orders", "/inventory", "/recipes", "/bills", "/bills/new", "/complaints",
-                 "/goals"):
+                 "/goals", "/staff", "/schedule", "/schedule/shifts/new", "/requests"):
         assert boss.get(path).status_code == 200, path
     assert "Not enough sales yet" in boss.get("/today").text
