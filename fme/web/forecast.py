@@ -1,7 +1,7 @@
 """The Forecast tab: a day, a week, and past sales from a file."""
 from datetime import date, timedelta
 
-from flask import flash, g, redirect, render_template, request, url_for
+from flask import current_app, flash, g, redirect, render_template, request, url_for
 from flask_login import current_user
 
 from fme import outlook, sales_import
@@ -79,10 +79,14 @@ def save_holidays():
 
 # ---------- Upload history ----------
 
+def show_file_size(kb):
+    return f"{kb // 1024} MB" if kb >= 1024 else f"{kb} KB"
+
+
 def upload_page(**_):
     today = shop_today(g.db)
     return show("forecast_upload.html", today, trained=outlook.trained_on(g.db, today),
-                max_mb=sales_import.MAX_FILE_MB, example=today - timedelta(days=1))
+                max_size=show_file_size(current_app.config["MAX_SALES_KB"]), example=today - timedelta(days=1))
 
 
 @bp.get("/forecast/upload")
@@ -95,8 +99,11 @@ def sales_upload():
 @role_required("manager")
 @forms.or_show(upload_page)
 def upload_sales():
-    file = request.files.get("file")
-    upload = sales_import.start(g.db, current_user.id, file.read() if file else b"", shop_today(g.db))
+    file, largest = request.files.get("file"), current_app.config["MAX_SALES_KB"]
+    content = file.read() if file else b""
+    if len(content) > largest * 1024:
+        raise Problem(f"The file must be {show_file_size(largest)} or smaller.")
+    upload = sales_import.start(g.db, current_user.id, content, shop_today(g.db))
     g.db.commit()
     return redirect(url_for("pages.sales_preview", upload_id=upload.id))
 

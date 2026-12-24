@@ -2,7 +2,7 @@
 import re
 from datetime import date, timedelta
 
-from flask import Response, abort, flash, g, redirect, render_template, request, url_for
+from flask import Response, abort, current_app, flash, g, redirect, render_template, request, url_for
 from flask_login import current_user
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -16,7 +16,6 @@ from fme.notifications import unread
 from fme.ny_rules import NOTE, Rules, below_minimum
 from fme.pay import sick_balance, sick_is_paid
 from fme.security import create_token, record_audit
-from fme.sales_import import MAX_FILE_MB as MAX_SALES_MB
 from fme.shop import Problem, now_utc, shop_today, to_local
 from fme.web import forms
 from fme.web.auth import full_url, role_required
@@ -25,9 +24,11 @@ from fme.web.pages import bp
 
 def allow_uploads():
     """Every other form stays under the app's small size limit."""
-    largest = {"pages.upload_document": staff_rules.MAX_FILE_MB, "pages.upload_sales": MAX_SALES_MB}
-    if request.endpoint in largest:
-        request.max_content_length = (largest[request.endpoint] + 1) * 1024 * 1024
+    largest = {"pages.upload_document": staff_rules.MAX_FILE_MB * 1024,
+               "pages.upload_sales": current_app.config["MAX_SALES_KB"]}
+    if request.endpoint in largest:  # up to 1 MB more, so a file that is a bit too big gets a clear message
+        size = largest[request.endpoint]
+        request.max_content_length = (size + min(size, 1024)) * 1024
 
 
 def badges():

@@ -33,13 +33,14 @@
         <div class="buttons"><a class="act" href="{{ url_for('pages.staff_document', document_id=document.id) }}">Download<span class="visually-hidden"> {{ document.name }}</span></a>
         <form method="post" action="{{ url_for('pages.delete_document', document_id=document.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="act danger">Delete<span class="visually-hidden"> {{ document.name }}</span></button></form></div></li>
       {% else %}<li>No documents yet.</li>{% endfor %}</ul>
+    {% if config.PUBLIC_DEMO %}<p>Sharing documents is turned off in the public demo.</p>{% else %}
     <form method="post" enctype="multipart/form-data" action="{{ url_for('pages.upload_document', user_id=person.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="field"><label for="doc-name">Document name</label><input id="doc-name" name="name" maxlength="120" required></div>
       <div class="field"><label for="file">PDF, PNG or JPEG, up to {{ max_mb }} MB</label><input id="file" name="file" type="file" accept="application/pdf,image/png,image/jpeg" required></div>
       <button class="act primary">Share document</button>
-    </form>
+    </form>{% endif %}
   </section>{% endif %}
-  {% if person.role == "staff" %}
+  {% if person.role == "staff" and not config.PUBLIC_DEMO %}
   <section class="panel" aria-labelledby="access-h">
     <div class="head"><h2 id="access-h">Access</h2></div>
     {% if person.active %}<details><summary>Deactivate {{ person.name }}</summary>

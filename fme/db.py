@@ -23,8 +23,8 @@ def database_url():
     return os.environ.get("PIZZO_DB_URL", DEFAULT_URL)
 
 
-def make_engine(url=None):
-    engine = create_engine(url or database_url())
+def make_engine(url=None, **options):
+    engine = create_engine(url or database_url(), **options)
     if engine.dialect.name == "sqlite":
         @event.listens_for(engine, "connect")
         def enforce_foreign_keys(connection, _record):

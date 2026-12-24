@@ -19,8 +19,6 @@ from decimal import ROUND_CEILING, Decimal
 from functools import cached_property, lru_cache
 from typing import NamedTuple
 
-from sklearn.ensemble import GradientBoostingRegressor
-from sklearn.linear_model import LinearRegression
 from sqlalchemy import select
 
 from fme.costing import round_half_up
@@ -91,8 +89,12 @@ def _table(method, rows):
 
 @lru_cache(maxsize=1024)
 def fit(method, rows, quantities):
-    model = LinearRegression() if method == "linear" else \
-        GradientBoostingRegressor(n_estimators=150, max_depth=2, learning_rate=0.1, random_state=0)
+    if method == "linear":  # imported here because scikit-learn takes 130 MB and half the start-up time
+        from sklearn.linear_model import LinearRegression
+        model = LinearRegression()
+    else:
+        from sklearn.ensemble import GradientBoostingRegressor
+        model = GradientBoostingRegressor(n_estimators=150, max_depth=2, learning_rate=0.1, random_state=0)
     return model.fit(_table(method, rows), quantities)
 
 
@@ -100,10 +102,14 @@ def predict(model, method, row):
     return Decimal(str(round(max(0.0, float(model.predict(_table(method, [row]))[0])), 2)))
 
 
+saved = {}  # predictions made ahead, by predict_once's arguments. Only the public demo fills it.
+
+
 @lru_cache(maxsize=8192)  # a page that checks the last 7 days asks for 8 or more per pie, and a menu can have 90 pies
 def predict_once(method, rows, quantities, row):
     """One prediction from a model that learned from `rows`. Kept longer than the model, which is much bigger."""
-    return predict(fit(method, rows, quantities), method, row)
+    known = saved.get((method, rows, quantities, row))
+    return predict(fit(method, rows, quantities), method, row) if known is None else known
 
 
 @lru_cache(maxsize=4096)

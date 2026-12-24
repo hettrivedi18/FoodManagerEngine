@@ -8,7 +8,7 @@
     <h2 id="upload-h">Upload past sales</h2>
     <p class="sub">{% if trained %}The forecast has {{ trained[0] }} day{{ "s" if trained[0] != 1 }} of sales so far, up to {{ trained[2] | day }}.{% else %}No sales yet.{% endif %} You'll see everything before it's saved.</p>
     <form method="post" enctype="multipart/form-data" action="{{ url_for('pages.upload_sales') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div class="field"><label for="file">CSV file, up to {{ max_mb }} MB</label><input id="file" name="file" type="file" accept=".csv,text/csv" required></div>
+      <div class="field"><label for="file">CSV file, up to {{ max_size }}</label><input id="file" name="file" type="file" accept=".csv,text/csv" required></div>
       <button class="act primary">Upload and preview</button>
     </form>
   </section>

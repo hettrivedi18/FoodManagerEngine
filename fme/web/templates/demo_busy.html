@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}The demo is busy{% endblock %}
+{% block content %}
+<p>Every visitor gets their own copy of the shop, and all of them are in use right now. A place usually opens within 10 minutes.</p>
+<form method="post" action="{{ url_for('demo.start') }}"><button class="submit">Try again</button></form>
+{% endblock %}

@@ -60,11 +60,15 @@ def close_shop(_error=None):
         db.close()
 
 
-@login_manager.user_loader
-def load_user(cookie_id):
+def signed_in_too_long():
     from fme.web import SESSION_HOURS
 
-    if time.time() - session.get("login_at", 0) > SESSION_HOURS * 3600:
+    return time.time() - session.get("login_at", 0) > SESSION_HOURS * 3600
+
+
+@login_manager.user_loader
+def load_user(cookie_id):
+    if signed_in_too_long():
         return None
     restaurant_id, user_id, key = cookie_id.split(":", 2)
     user = open_shop(int(restaurant_id)).get(User, int(user_id))
@@ -118,6 +122,13 @@ def full_url(endpoint, **values):
     return current_app.config["BASE_URL"] + url_for(endpoint, **values)
 
 
+def sign_in(user):
+    session.clear()
+    session.permanent = True
+    session["login_at"] = time.time()
+    login_user(SignedIn(user))
+
+
 @bp.route("/login", methods=["GET", "POST"])
 @public
 def login():
@@ -147,16 +158,16 @@ def login():
     db = open_shop(user.restaurant_id)
     record_audit(db, user.id, "login")
     db.commit()
-    session.clear()
-    session.permanent = True
-    session["login_at"] = time.time()
-    login_user(SignedIn(user))
+    sign_in(user)
     return redirect(url_for("pages.home"))
 
 
 @bp.post("/logout")
 def logout():
     logout_user()
+    if "demo_copy" in session:  # public demo: frees the visitor's place
+        close_shop()
+        current_app.extensions["demo_copies"].drop(session["demo_copy"])
     session.clear()
     return redirect(url_for("auth.login"))
 

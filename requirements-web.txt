@@ -1,0 +1,12 @@
+# What the v2 web app needs to run. The public demo installs only this file.
+Flask==3.1.3
+scikit-learn==1.9.0
+SQLAlchemy==2.1.10
+alembic==1.20.1
+argon2-cffi==25.1.0
+Flask-Login==0.6.3
+Flask-WTF==1.3.0
+Flask-Limiter==4.1.1
+python-dotenv==1.2.4
+holidays==0.111
+gunicorn==27.0.1

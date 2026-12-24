@@ -18,6 +18,7 @@
   <div class="brandrow"><img src="{{ url_for('static', filename='brand/pizzo-logo.svg') }}" alt=""><b>Pizzo</b></div>
   <div class="card">
     <h1>{{ self.title() }}</h1>
+    {% include "_demo_banner.html" %}
     {% include "_messages.html" %}
     {% block content %}{% endblock %}
   </div>

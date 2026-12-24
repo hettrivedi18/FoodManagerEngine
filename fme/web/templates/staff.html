@@ -13,7 +13,7 @@
       <li><div><b>{{ person.name }}</b>{% if not person.active %} <span class="status miss">Deactivated</span>{% elif not profile %} <span class="status warn">Needs a job and wage</span>{% endif %}
           <small>{% if profile %}{{ jobs[profile.job] }}{% for other in profile.also_jobs %}{{ ", also " if loop.first else ", " }}{{ jobs[other] }}{% endfor %} · {% if profile.hourly_wage_cents is none %}Salaried{% else %}{{ profile.hourly_wage_cents | money }}/hour{% endif %}{% if profile.minor %} · Minor{% endif %}<br>{% endif %}{{ person.email }}</small></div>
         <div class="buttons">
-          {% if person.active and person.role == "staff" %}<form method="post" action="{{ url_for('pages.staff_link', user_id=person.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          {% if person.active and person.role == "staff" and not config.PUBLIC_DEMO %}<form method="post" action="{{ url_for('pages.staff_link', user_id=person.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button class="act">{{ "Create password reset link" if person.password_hash else "Create invite link" }}<span class="visually-hidden"> for {{ person.name }}</span></button></form>{% endif %}
           <a class="act" href="{{ url_for('pages.staff_member', user_id=person.id) }}">Edit<span class="visually-hidden"> {{ person.name }}</span></a>
         </div>
@@ -23,12 +23,13 @@
   </section>
   <section class="panel" aria-labelledby="invite-h">
     <div class="head"><div><h2 id="invite-h">Invite someone</h2><p class="sub">Then add their job and wage under Edit, so you can schedule them.</p></div></div>
+    {% if config.PUBLIC_DEMO %}<p>Invites are turned off in the public demo.</p>{% else %}
     <form method="post" action="{{ url_for('pages.invite') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="field"><label for="name">Name</label><input id="name" name="name" maxlength="120" required></div>
       <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" maxlength="254" required></div>
       <button class="act primary">Create invite link</button>
-    </form>
+    </form>{% endif %}
   </section>
 </div>
 {% endblock %}

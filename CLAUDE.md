@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Food Manager Engine is an MCP server for restaurant inventory: stock, waste risk, demand forecasts and order recommendations. It has a web dashboard branded **MISE**, the name of the longer-term product. `README.md` holds the design reasoning and `FUTURE_WORK.md` the planned work.
+Food Manager Engine is an MCP server for restaurant inventory: stock, waste risk, demand forecasts and order recommendations. It has a web dashboard branded **MISE**, the name of the longer-term product. `README.md` introduces v2, `docs/v1.md` holds v1's design reasoning, and `V2_PLAN.md` and `FUTURE_WORK.md` the planned work.
 
 ## Commands
 
@@ -32,6 +32,10 @@ alembic revision --autogenerate --rev-id 0012 -m "what changed"   # after editin
 python scripts/make_pizzaplace_csv.py                # outside sales for the test shop; needs demo/requirements.txt
 python -m scripts.make_test_kitchen                  # create Pizzo Test Kitchen; --reset replaces only its data
 python -m scripts.accuracy_table pizzo pizzo-test-kitchen   # forecast accuracy by method, for the README
+
+python -m scripts.build_demo                         # build the public demo in public-demo/; never touches pizzo.db
+python -m scripts.check_demo                         # start it like Render does and measure its memory (45 seconds)
+PUBLIC_DEMO=true COOKIE_SECURE=false flask --app fme.web run -p 5002   # run it locally
 
 python demo/record.py                                # rebuild the demo video; setup is at the top of the file
 
@@ -131,6 +135,15 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 - **The CSV** is great_tables' `pizzaplace` moved forward 11 years. Its makers call it synthetic, so never present it as a real shop's sales.
 - **Its 91 pies are the speed test.** The first forecast page after a start takes about 10 seconds and later ones about 1; the caches in `forecast.py` are sized for it.
 
+### Public demo (`fme/web/demo.py`)
+
+- **`PUBLIC_DEMO=true`** turns it on; only `render.yaml` and local tries should set it. It ignores `PIZZO_DB_URL` and uses the files in `public-demo/`, and won't start with a shop that isn't a demo, any password, debug mode or a hidden banner.
+- **Each visitor gets a copy** of `clean.db`, found by a token in their signed cookie. One engine opens the right file from `g.visitor_database`. Copies are tracked in memory, so run one process.
+- **New forms are blocked** in the demo until they're added to `ALLOWED`, and a test fails until they're in one of the two lists. Don't allow anything that sends email, stores files or changes who can log in.
+- **`predictions.pickle`** holds the main pages' forecasts, made by the build. Keep scikit-learn imported only inside `fit()`: it takes 130 MB, and Render's free plan has 512.
+- **`TRUSTED_PROXIES`** is how many proxies add to `X-Forwarded-For`. Too high lets visitors fake their address.
+- **`requirements-web.txt`** is all that Render installs. `requirements.txt` adds the MCP server, scheduler and tests.
+
 ### Demo video (`demo/`)
 
 - **`script.md`** holds the narration, which is also the captions. Its numbered lines go with the steps in `SCENES` in `record.py`, in order.
@@ -151,7 +164,7 @@ v2 rebuilds the product for one pizza shop, Pizzo, in phases listed in `V2_PLAN.
 - **Passwords:** change them only through `set_password()`, which also ends the user's sessions and cancels their unused links.
 - **Audit:** call `record_audit()` before the commit that saves the change, for logins, order approvals, price changes (bills and menu), deals going live or ending, schedule publishes and wage changes. Never pass it passwords or link tokens.
 - **Email** goes through `send_mail()`; commit first. `MAIL_BACKEND=outbox` stores working reset links in plain text, so never use it in production.
-- **Rate limits** are kept in memory and use the client's IP address. Running several processes needs shared storage, and running behind a proxy needs `ProxyFix`.
+- **Rate limits** are kept in memory and use the client's IP address. Running several processes needs shared storage, and running behind a proxy needs `TRUSTED_PROXIES`.
 - **MCP tools** may read data or create drafts, never approve anything.
 
 ## v1 architecture
@@ -173,7 +186,7 @@ browser (static/dashboard.js) -> Flask relay (web_app.py, :5000) -> MCP server (
 - Dates are ISO `YYYY-MM-DD` strings throughout, and SQL compares them as text.
 - The 3-day waste window is set in `check_waste_risk` and repeated as text in `dashboard.js` and `index.html`.
 
-## README is out of date on
+## docs/v1.md is out of date on
 
 - Transport: it says stdio, but the server uses HTTP on port 8001.
 - Frontend: it says there is none, but the dashboard exists.

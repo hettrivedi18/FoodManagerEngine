@@ -1,0 +1,29 @@
+# The public demo on Render's free plan. Only the web app is deployed, never the MCP server.
+services:
+  - type: web
+    name: pizzo-demo
+    runtime: python  # the version is in .python-version
+    plan: free
+    buildCommand: pip install -r requirements-web.txt && python -m scripts.build_demo
+    # One process, because visitors' copies and rate limits are kept in its memory.
+    startCommand: gunicorn "fme.web:create_app()" --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 120 --no-control-socket
+    healthCheckPath: /login
+    autoDeployTrigger: "off"  # deploys only when someone presses the button
+    envVars:
+      - key: PUBLIC_DEMO
+        value: "true"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "true"
+      # Cloudflare, then Render's load balancer. Render doesn't document this, so check it after the first
+      # deploy: 11 demo starts with a different made-up X-Forwarded-For each must still hit the limit.
+      - key: TRUSTED_PROXIES
+        value: "2"
+      # Fewer threads and memory pools in the math libraries, to fit 512 MB and a tenth of a CPU.
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: MALLOC_ARENA_MAX
+        value: "2"

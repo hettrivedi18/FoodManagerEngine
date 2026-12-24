@@ -9,6 +9,8 @@ __pycache__/
 .env
 .pytest_cache/
 .DS_Store
+# the public demo's database, made by scripts/build_demo.py
+public-demo/
 # demo video: the videos, music, downloaded voices and working files
 demo/*.mp4
 demo/*.mov

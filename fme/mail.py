@@ -2,6 +2,8 @@
 
 MAIL_BACKEND=outbox  saves the email to the outbox table and prints it (development only)
 MAIL_BACKEND=smtp    sends it through the server in the SMTP_* settings
+
+The public demo sets it to "off": nothing is sent, saved or printed.
 """
 import logging
 import smtplib
@@ -17,6 +19,8 @@ log = logging.getLogger(__name__)
 
 def send_mail(session, config, to, subject, body):
     """Commit first: an SMTP email can arrive before the session's changes are saved."""
+    if config["MAIL_BACKEND"] == "off":
+        return
     if config["MAIL_BACKEND"] == "smtp":
         message = EmailMessage()
         message["From"], message["To"], message["Subject"] = config["SMTP_FROM"], to, subject
