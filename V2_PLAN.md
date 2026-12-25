@@ -1,16 +1,13 @@
 # Food Manager Engine v2: Pizza Edition
 
-## Next session (Dec 24, 2026, branch `v2-i-live`): GitHub and a public demo
+## Next session: V3 planning
 
-**Built, not pushed or deployed yet**
+**Done**
 - README with screenshots and the accuracy table, GitHub Actions with a badge, and v1's text in `docs/v1.md`.
-- Public demo for Render's free plan (`render.yaml`, `fme/web/demo.py`): a "Try the demo" button and a private copy of the shop for each visitor.
+- Public demo, live at https://pizzo-demo.onrender.com on Render's free plan (`render.yaml`, `fme/web/demo.py`): a "Try the demo" button and a private copy of the shop for each visitor.
 - "The app's pick at the time" next to the hindsight scores on the Forecast tab.
 
-**Left to do**
-- Push, check that GitHub Actions passes, and merge to `main`. The README and badge show on GitHub's front page only after that.
-- Deploy on Render, then check `TRUSTED_PROXIES` on the live site (see `render.yaml`) and add the address to the README.
-- **`DECISIONS.md`:** see Phase H, part 4.
+**Next:** plan V3, starting from the V3 list under "Later" and the "V3 vision" section.
 
 **Forecast work to do (planned, not built)**
 - **Precompute:** make the forecasts in the nightly refresh and cache them, so the Forecast page loads instantly. Today the first page after a start takes about 10 seconds with 91 pies.
@@ -343,6 +340,15 @@ Goal: everything Kronos-style tools make slow becomes instant.
 ---
 
 ## Later (not v2)
+**V3**
+- **Speed:** make the forecasts ahead of time, so pages load instantly (see "Precompute" at the top).
+- **Daily refresh**
+- **Demo video:** details below.
+- **`DECISIONS.md`:** see Phase H, part 4.
+- **Connect Ask Sous to Claude**
+- **A pilot with a real pizza shop**
+- **Test `TRUSTED_PROXIES` on the live site:** the steps are in `render.yaml`.
+
 **Demo video:** `demo/record.py` and the 13-line script are ready, and the old 84-second video is `demo/pizzo-demo-old.mp4` (not in git). Still to do: check line 3 ("built for chains"; 7shifts and Toast also sell to small shops), then record, watch and approve it.
 
 AI tester agent, other restaurant types, real payroll, POS integrations (Toast, Square, Slice), weather input, SMS, multiple locations, dark mode, React.

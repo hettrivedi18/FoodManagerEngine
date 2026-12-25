@@ -6,6 +6,8 @@ A web app that helps an independent pizza shop decide what to make, order and st
 
 It's built around Pizzo, a made-up pizza shop in Buffalo, NY.
 
+**[Live demo](https://pizzo-demo.onrender.com)**: choose **Try the demo**, no account needed. The first visit can take about a minute, because the free server sleeps when nobody is using it.
+
 ![The Today page: a morning brief with what's short, what to order and who to schedule, next to yesterday's goals](docs/images/today.png)
 
 ## What it does
